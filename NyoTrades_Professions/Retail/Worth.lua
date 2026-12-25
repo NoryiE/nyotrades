@@ -15,7 +15,9 @@
 --               Forever (its Advice.lua, the same texts), what the sales say or what a skill point costs.
 --               The sentence never says more than the word: where only concentration would make it pay,
 --               it says first that it does not pay without. A figure not worked out is never said.
--- A recipe not learned, one that makes gear (no price for gear on Retail: Prices.lua, ns.unpriced_gear),
+-- A recipe not learned is judged the same where the game predicts for it (asked once, never waited for:
+-- foreseen); where it does not, one that makes qualities has its costs and one sentence.
+-- One that makes gear (no price for gear on Retail: Prices.lua, ns.unpriced_gear),
 -- one the game predicts no quality for, one without usable materials: its one sentence, and no profit.
 local _, ns = ...
 if not (ns.nt and ns.nt.game and ns.nt.game.id == 'retail') then
@@ -65,8 +67,31 @@ local function stamp(recipe)
         .. ':' .. tostring((ns.recipes()))
 end
 
+-- Whether the game predicts for a recipe not learned that makes qualities: every tier's plain making, and
+-- its items by quality. The game is asked for it once; a none is remembered till the list is read anew, and
+-- so is one with concentration (with_none).
+local refused, with_none, refused_of = {}, {}, nil
+local function foreseen(id, tiers)
+    local list = ns.recipes()
+    if refused_of ~= list then
+        refused, with_none, refused_of = {}, {}, list
+    end
+    if refused[id] then
+        return false
+    end
+    for tier = 1, tiers do
+        if not ns.operation(id, tier, false) then
+            refused[id] = true
+            return false
+        end
+    end
+    refused[id] = not ns.quality_items(id) or nil
+    return not refused[id]
+end
+
 -- The worth of a recipe (from Retail\List.lua): {case, tiers, many, kind, said}, nil while the game has
--- not said its materials. case: 'unlearned', 'gear', 'none' (it makes no item: nothing to judge),
+-- not said its materials. case: 'unlearned' (not learned, and nothing
+-- predicted of its qualities), 'gear', 'none' (it makes no item: nothing to judge),
 -- 'nomaterials' (no required material the window can price), 'noforecast' (it makes qualities, but the
 -- game predicts none), 'priced' (the judgement). tiers: {tier, cost (nil: a material without any price),
 -- quality, item, brings, profit, conc = {quality, cost, brings, profit, per_point}}; profit only in the
@@ -102,7 +127,7 @@ function ns.worth(recipe)
     end
     local w = {case = 'priced', tiers = {}, many = s.tiers > 1}
     -- (w.owed: the game still owes an answer; Retail\Frame.lua asks again a few times, and says it loads)
-    local forecast = recipe.learned and recipe.qualities
+    local forecast = recipe.qualities and (recipe.learned or foreseen(id, s.tiers))
     local predicted = false
     for tier = 1, s.tiers do
         local t = {tier = tier, cost = 0}
@@ -119,17 +144,23 @@ function ns.worth(recipe)
         end
         t.item = ns.product(id, t.quality)
         t.brings = brings(t.item)
-        local with = op and ns.operation(id, tier, true) or nil
+        -- (a learned one is asked as ever, whatever the game answered before it was learned)
+        local with = op and (recipe.learned or not with_none[id]) and ns.operation(id, tier, true) or nil
+        if op and not with and not recipe.learned then
+            with_none[id] = true
+        end
         owed = owed or op ~= nil and not with
         if with and with.cost > 0 then
             t.conc = {quality = with.quality, cost = with.cost, brings = brings(ns.product(id, with.quality))}
         end
         w.tiers[tier] = t
     end
+    -- (nothing is waited for of one not learned)
+    owed = owed and recipe.learned
     local first = w.tiers[1].item or s.item
     if not first then
         w.case = 'none'
-    elseif not recipe.learned then
+    elseif not recipe.learned and recipe.qualities and not forecast then
         w.case = 'unlearned'
     elseif nt.unpriced_gear(first) then
         w.case = 'gear'

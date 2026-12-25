@@ -3,8 +3,8 @@
 --   head    the profession's name, its skill bar ("81/150", a bonus green: "15 (+25)/75") in the game's
 --           own fill, animated where the client can (List.lua, ns.bar_art; Detail.lua; a calm blue
 --           without it), the profession's chat link (Extras.lua), Classic (the game's window), close
---   left    the learned recipes, by the game's categories under heads that fold, the favourites first
---           (Groups.lua), a search box over them and our filters under them (Extras.lua); per row a star,
+--   left    the recipes, by the game's categories under heads that fold, the favourites first, those not
+--           learned grey in a group at the end, with the skill they need (Groups.lua, Trainer.lua), a search box over them and our filters under them (Extras.lua); per row a star,
 --           the name in the game's difficulty color (the skill points a making gives where more than
 --           one), how often the bags make it (more with the bank grey: "1 +4 bank", as NyoTrades'
 --           Professions tab), NyoTrades' profit (Crafts.lua; where materials are held, what making
@@ -77,6 +77,11 @@ end
 local function difficulty_color(difficulty)
     local colors = dash.DIFFICULTY_COLOR or {}
     return colors[difficulty] or colors[3] or ''
+end
+
+-- (grey for one not learned: its difficulty says nothing yet)
+local function name_color(recipe)
+    return recipe.learned and difficulty_color(recipe.difficulty) or GRAY
 end
 
 -- "81/150", "15 (+25)/75"
@@ -400,9 +405,9 @@ end
 -- so too the market's words whose time is past: another day, another minute where they say an age)
 local drawn_crafts, drawn_bank
 -- (SKILL_LINES_CHANGED: a profession learned, unlearned or its skill moved; the tabs and the overview.
--- TRACKED_RECIPE_UPDATE: "Track recipe" as the game has it)
+-- TRACKED_RECIPE_UPDATE: "Track recipe" as the game has it. PLAYER_LEVEL_UP: what can be learned now)
 local EVENTS = {'TRADE_SKILL_LIST_UPDATE', 'TRADE_SKILL_DATA_SOURCE_CHANGED', 'BAG_UPDATE_DELAYED', 'NEW_RECIPE_LEARNED', 'GET_ITEM_INFO_RECEIVED',
-    'SKILL_LINES_CHANGED', 'TRACKED_RECIPE_UPDATE'}
+    'SKILL_LINES_CHANGED', 'TRACKED_RECIPE_UPDATE', 'PLAYER_LEVEL_UP'}
 local LIST_EVENTS = {TRADE_SKILL_LIST_UPDATE = true, TRADE_SKILL_DATA_SOURCE_CHANGED = true, NEW_RECIPE_LEARNED = true}
 
 function ns.build()
@@ -518,7 +523,8 @@ end
 
 function draw_list(frame, list)
     state.first_row = max(0, min(state.first_row, #list - ROWS))
-    -- (a recipe under a category's head stands in from it; a list without heads does not)
+    -- (a recipe under a category's head stands in from it; a list without heads does not, but for those
+    -- not learned, which always have theirs)
     local indent = list[1] and list[1].head and '   ' or ''
     for i, row in ipairs(frame.rows) do
         local entry = list[state.first_row + i]
@@ -534,8 +540,8 @@ function draw_list(frame, list)
             row:Show()
         else
             local recipe = entry.recipe
-            row.name:SetText(indent .. difficulty_color(recipe.difficulty) .. recipe.name .. ns.ups_text(recipe) .. '|r')
-            row.can:SetText(ns.can_text(entry.can, entry.all))
+            row.name:SetText((recipe.learned and indent or '   ') .. name_color(recipe) .. recipe.name .. ns.ups_text(recipe) .. '|r')
+            row.can:SetText(recipe.learned and ns.can_text(entry.can, entry.all) or ns.learn_cell(entry.learn))
             -- (a profit grey where nothing shows the product sells well: on paper only; Advice.lua says
             -- why. A loss stays red)
             row.profit:SetText(entry.profit and (entry.sells or entry.profit <= 0) and dash.signed(entry.profit)
@@ -558,7 +564,7 @@ local function draw_recipe(frame, recipe)
     if recipe then
         local icon = materials.item and select(4, nt.item_info(tostring(materials.item))) or nil
         side.icon:SetTexture(icon or recipe.icon or QUESTION_MARK)
-        side.title:SetText(difficulty_color(recipe.difficulty) .. recipe.name .. '|r')
+        side.title:SetText(name_color(recipe) .. recipe.name .. '|r')
     end
     ns.hover_item(side.product, materials.item)
     ns.hover_item(side.title_hover, materials.item)
@@ -607,9 +613,12 @@ local function draw_recipe(frame, recipe)
     if not side.amount:HasFocus() then
         side.amount:SetText(tostring(state.amount))
     end
-    for _, part in ipairs({side.less, side.amount, side.more, side.create, side.all}) do
-        part:SetShown(recipe ~= nil)
+    -- (none for one not learned; but Create is Stop while a craft runs, whatever is chosen)
+    local makes = recipe ~= nil and recipe.learned
+    for _, part in ipairs({side.less, side.amount, side.more, side.all}) do
+        part:SetShown(makes)
     end
+    side.create:SetShown(makes or recipe ~= nil and ns.craft_left() ~= nil)
     -- (an enchantment, a salvage, a recraft: left to the game's window, which chooses its target; List.lua)
     state.can, state.all = state.can or 0, state.all or 0
     local why = not materials.plain and L.CREATE_CLASSIC or cooling and L.CREATE_COOLDOWN

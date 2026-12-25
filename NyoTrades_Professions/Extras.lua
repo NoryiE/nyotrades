@@ -222,7 +222,8 @@ function ns.build_row_extras(row)
     row.fold:SetPoint('RIGHT', -6, 0)
 end
 
--- a row's extras drawn: a head's fold sign, a recipe's star (none without SetRecipeFavorite)
+-- a row's extras drawn: a head's fold sign, a recipe's star (none without SetRecipeFavorite, nor on one
+-- not learned, as the game)
 function ns.draw_row_extras(row, entry)
     row.head_key = entry and entry.head and entry.key or nil
     row.fold:SetShown(row.head_key ~= nil)
@@ -231,7 +232,7 @@ function ns.draw_row_extras(row, entry)
     end
     local recipe = entry and entry.recipe
     row.star.recipe = recipe and recipe.id or nil
-    row.star:SetShown(recipe ~= nil and ns.api('SetRecipeFavorite') ~= nil)
+    row.star:SetShown(recipe ~= nil and recipe.learned ~= false and ns.api('SetRecipeFavorite') ~= nil)
     if recipe then
         row.star.icon:SetDesaturated(not recipe.favorite)
         row.star.icon:SetAlpha(recipe.favorite and 1 or .25)

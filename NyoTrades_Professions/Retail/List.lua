@@ -252,7 +252,7 @@ function ns.recipes()
             difficulty = difficulty < 0 and 0 or difficulty > 3 and 3 or difficulty
             local learned = info.learned ~= false
             out[#out + 1] = {id = id, name = info.name, difficulty = difficulty, category = category(info.categoryID), icon = info.icon,
-                favorite = info.favorite == true, learned = learned, skill = learned and info.canSkillUp == true and difficulty < 3,
+                favorite = learned and info.favorite == true, learned = learned, skill = learned and info.canSkillUp == true and difficulty < 3,
                 ups = type(info.numSkillUps) == 'number' and info.numSkillUps or 1, qualities = info.supportsQualities == true,
                 gathering = info.isGatheringRecipe == true,
                 enchanting = info.isEnchantingRecipe == true, salvage = info.isSalvageRecipe == true, recraft = info.isRecraft == true}

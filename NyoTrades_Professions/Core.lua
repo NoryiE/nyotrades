@@ -1,15 +1,18 @@
 -- NyoTrades Professions: NyoTrades' own window in the place of the game's profession window, in the look
 -- of NyoTrades' window, as NyoTrades stands in for the game's auction house window. An addon of its own,
 -- loaded on demand by NyoTrades (House.lua) when the game loads its profession window or opens a
--- profession; switched off, the game's window is as ever.
+-- profession, or at a profession trainer; switched off, the game's window is as ever.
 --
 -- Its files, in their order (NyoTrades_Professions.toc):
 --   Core.lua      NyoTrades' table taken (NyoTrades_Join, NyoTrades.lua), this addon's own state, its texts
 --   Locales\      its texts; a sentence NyoTrades has already is taken from NyoTrades (nt.L)
---   List.lua      what the open profession has: its name and skill, its learned recipes by the game's
+--   List.lua      what the open profession has: its name and skill, its recipes by the game's
 --                 categories, their materials and how often they can be made; NyoTrades' profit of each;
 --                 and which view of ours the game's window stands for (ns.own_view)
---   Groups.lua    the list as drawn: its groups that fold, the favourites, our filters and the search
+--   Groups.lua    the list as drawn: its groups that fold, the favourites, our filters and the search, the
+--                 recipes not learned last
+--   Trainer.lua   what the profession trainers teach, read while the player is at one, and what it says of a
+--                 recipe not learned: from which skill, whether now
 --   Book.lua      the player's professions as the game's overview page knows them, their spells, and what
 --                 a click or a drag on one may do (open the profession, pick it up, link it)
 --   Frame.lua     the window: the head (profession, skill bar, Classic), the list, the recipe with its

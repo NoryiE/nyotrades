@@ -7,7 +7,7 @@
 --             description of a recipe that makes no item (an enchantment: GetRecipeDescription), the
 --             tools "Needs: …" with those missing red (GetRecipeRequirements), the cooldown left in words
 --             (GetRecipeCooldown; the craft buttons off meanwhile; drawn anew once a minute while shown,
---             no OnUpdate)
+--             no OnUpdate); of a recipe not learned its source (Trainer.lua, ns.source_words)
 --   making    a craft of more than one, one at a time: Create turns into "Stop (n)" (whatever recipe is
 --             chosen meanwhile), its click StopRecipeRepeat; Create all is off. This client has no
 --             GetRecipeRepeatCount, so the makings left are counted here from the amount started, by the
@@ -162,12 +162,15 @@ function ns.build_detail(side)
     ns.item_hover(product, 'head')
     side.product = product
     build_track(side)
-    for _, name in ipairs({'description', 'tools', 'cooldown'}) do
+    for _, name in ipairs({'description', 'tools', 'cooldown', 'source', 'trainer'}) do
         local line = text(side, 'GameFontHighlightSmall')
-        line:SetWordWrap(name == 'description')
+        local wraps = name ~= 'tools' and name ~= 'cooldown'
+        line:SetWordWrap(wraps)
+        if wraps then
+            line:SetMaxLines(DESCRIPTION_LINES)
+        end
         side[name] = line
     end
-    side.description:SetMaxLines(DESCRIPTION_LINES)
 end
 
 -- once a minute while a cooldown is shown: drawn anew (nothing while the window is hidden)
@@ -205,6 +208,9 @@ function ns.draw_detail(side, recipe, materials)
     local y = place(side, side.description, id and not materials.item and description(id) or nil, LINES_TOP)
     y = place(side, side.tools, id and tools_text(id) or nil, y)
     y = place(side, side.cooldown, left and RED .. format(L.COOLDOWN, ns.time_words(left)) .. '|r' or nil, y)
+    local source = ns.source_words(recipe)
+    y = place(side, side.source, source[1], y)
+    y = place(side, side.trainer, source[2], y)
     if left and not ticking then
         ticking = true
         C_Timer.After(60, tick)
@@ -303,6 +309,11 @@ function ns.create_click(button, amount)
         return
     end
     if button.off or not state.selected or (amount or 0) < 1 then
+        return
+    end
+    -- (one not learned: its buttons are hidden, and nothing is asked of the game)
+    local _, known = ns.recipes()
+    if known[state.selected] and not known[state.selected].learned then
         return
     end
     local ok = pcall(C_TradeSkillUI.CraftRecipe, state.selected, amount)

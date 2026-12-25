@@ -20,8 +20,9 @@
 -- back carries no taint), so nothing of the game's code runs as ours.
 --
 -- NyoTrades Professions is loaded on demand, here: when the game loads its profession window
--- (Blizzard_Professions) or opens a profession (TRADE_SKILL_SHOW), whichever comes first, once. Not there
--- or switched off, nothing happens, and the game's window is as ever.
+-- (Blizzard_Professions) or opens a profession (TRADE_SKILL_SHOW), or at a profession trainer (it reads what
+-- he teaches), whichever comes first, once. Not there or switched off, nothing happens, and the game's
+-- window is as ever.
 local _, ns = ...
 
 local ipairs, type, unpack, tinsert, pcall, abs = ipairs, type, unpack, tinsert, pcall, math.abs
@@ -418,16 +419,35 @@ ns.on_login(function()
     end)
 end)
 
--- NyoTrades Professions, loaded once: when the game loads its profession window or opens a profession,
--- whichever comes first (the game loads Blizzard_Professions only then), or at login when another addon
--- has loaded that window already. Not there or switched off: the game says so in what it gives back,
--- and nothing else happens. (Its frame is made as this file loads: the game may load its window before
--- the login.)
+-- Whether the trainer whose window is open teaches a profession (the game's type of trainer; IsTradeskillTrainer
+-- where a client lacks that). Nothing is set.
+function ns.at_profession_trainer()
+    local kind = type(C_Trainer) == 'table' and C_Trainer.GetTrainerType
+    local kinds = Enum and Enum.TrainerType
+    if type(kind) == 'function' and type(kinds) == 'table' and kinds.Tradeskills ~= nil then
+        local ok, got = pcall(kind)
+        return ok and got == kinds.Tradeskills
+    end
+    if type(IsTradeskillTrainer) ~= 'function' then
+        return false
+    end
+    local ok, got = pcall(IsTradeskillTrainer)
+    return ok and got and true or false
+end
+
+-- NyoTrades Professions, loaded once: when the game loads its profession window or opens a profession, or
+-- at a profession trainer, whichever comes first (the game loads Blizzard_Professions only then), or at
+-- login when another addon has loaded that window already. Not there or switched off: the game says so in
+-- what it gives back, and nothing else happens. (Its frame is made as this file loads: the game may load
+-- its window before the login. TRAINER_UPDATE: as TRAINER_SHOW comes, the game may not say yet which kind
+-- of trainer it is.)
 local COMPANION = 'NyoTrades_Professions'
 local companion = CreateFrame('Frame')
 local function load_companion()
     companion:UnregisterEvent('ADDON_LOADED')
     companion:UnregisterEvent('TRADE_SKILL_SHOW')
+    companion:UnregisterEvent('TRAINER_SHOW')
+    companion:UnregisterEvent('TRAINER_UPDATE')
     -- (only for a game it has a window for: Forever's, and Retail's own build of it; Game.lua, craft_window)
     if companion.asked or not ns.game.craft_window then
         return
@@ -441,8 +461,11 @@ end
 companion:RegisterEvent('ADDON_LOADED')
 -- (an event this client does not know raises an error when asked for)
 pcall(companion.RegisterEvent, companion, 'TRADE_SKILL_SHOW')
+pcall(companion.RegisterEvent, companion, 'TRAINER_SHOW')
+pcall(companion.RegisterEvent, companion, 'TRAINER_UPDATE')
 companion:SetScript('OnEvent', function(_, event, name)
-    if event == 'TRADE_SKILL_SHOW' or name == 'Blizzard_Professions' then
+    local trainer = event == 'TRAINER_SHOW' or event == 'TRAINER_UPDATE'
+    if event == 'TRADE_SKILL_SHOW' or trainer and ns.at_profession_trainer() or name == 'Blizzard_Professions' then
         load_companion()
     end
 end)

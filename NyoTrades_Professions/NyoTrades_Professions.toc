@@ -15,6 +15,7 @@ Locales\deDE.lua
 List.lua [AllowLoadGameType camelot]
 Retail\List.lua [ExcludeLoadGameType camelot]
 Groups.lua
+Trainer.lua
 Book.lua [AllowLoadGameType camelot]
 Frame.lua [AllowLoadGameType camelot]
 Retail\Quality.lua [ExcludeLoadGameType camelot]

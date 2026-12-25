@@ -7,13 +7,14 @@
 --           the profession's chat link (Extras.lua), Classic (the game's window), close; the player's
 --           professions as tabs outside the right edge (a click opens one: OpenTradeSkill)
 --   left    the recipes and gathering entries of the expansion by the game's categories, favourites
---           first, groups that fold, a search over them (Groups.lua, Extras.lua); one not learned grey
+--           first, groups that fold, a search over them (Groups.lua, Extras.lua); those not learned grey in a
+--           group at the end, with the skill they need (Trainer.lua)
 --   middle  a recipe chosen: its materials, then a line per tier of them (Retail\Worth.lua): the tier, the
 --           cost, the quality the game predicts, the proceeds, the profit. A gathering entry chosen: its
 --           skill against its difficulty, whether it still gives skill, the game's gathering figures, then
 --           a line per tier of its finds: the price and how many sell a day (Retail\Gather.lua)
 --   right   NyoTrades' judgement: its word, its sentences, the concentration of the expansion; for a
---           gathering entry what is worth gathering
+--           gathering entry what is worth gathering; under them the source of one not learned
 -- Of the game's window nothing is touched here but its OnHide, hooked (HookScript) to end a visit of
 -- "Specializations & orders" (so too the click of Park.lua's button back on it): parking and that button
 -- are Park.lua's. The one write to the game's professions state is the player's own click on a star of
@@ -54,6 +55,8 @@ local ROWS = floor((HEIGHT - LIST_TOP - 8 - FOOTER) / ROW_HEIGHT)
 local MATERIALS, LINE, TIERS = 8, 20, 5
 local CELLS = {66, 72, 50, 90, 90}
 local BAR_WIDTH, BAR_HEIGHT, TAB, TAB_GAP = 200, 16, 36, 4
+-- the list's cell of what one not learned needs; its source's lines at most
+local LEARN_WIDTH, SOURCE_LINES = 72, 12
 local BLUE = {.25, .5, .85}
 local COLOR = {pays = GREEN, unsold = ORANGE, sell_mats = ORANGE, skill = ORANGE, loses = RED, noprice = GRAY}
 local WORD = {pays = 'ADVICE_PAYS', unsold = 'ADVICE_UNSOLD', sell_mats = 'ADVICE_SELL_MATS', skill = 'ADVICE_SKILL', loses = 'ADVICE_LOSES',
@@ -339,6 +342,10 @@ local function build_list(frame)
         row.name = text(row)
         row.name:SetPoint('LEFT', 22, 0)
         row.name:SetPoint('RIGHT', row, 'RIGHT', -24, 0)
+        -- (of one not learned, what it needs)
+        row.learn = text(row, nil, 'RIGHT')
+        row.learn:SetWidth(LEARN_WIDTH)
+        row.learn:SetPoint('RIGHT', row, 'RIGHT', -4, 0)
         ns.build_row_extras(row)
         row:SetScript('OnClick', guarded(function(self)
             ns.row_click(self)
@@ -442,6 +449,11 @@ local function build_advice(frame)
     side.words:SetPoint('TOPLEFT', 2, -30)
     side.words:SetWidth(ADVICE_WIDTH - 8)
     side.words:SetWordWrap(true)
+    -- (under the sentences, at the top without any: draw_source)
+    side.source = text(side, 'GameFontHighlightSmall')
+    side.source:SetWidth(ADVICE_WIDTH - 8)
+    side.source:SetWordWrap(true)
+    side.source:SetMaxLines(SOURCE_LINES)
     side.pool_label = text(side, 'GameFontDisableSmall')
     side.pool_label:SetPoint('BOTTOMLEFT', 2, 6)
     side.pool = text(side, 'GameFontHighlightSmall', 'RIGHT')
@@ -522,9 +534,9 @@ local function draw_tabs(frame)
 end
 
 -- what draws anew while the window is shown: the game's lists, names, skill, concentration; equipment and
--- specialization points move the game's predictions (Retail\Quality.lua)
+-- specialization points move the game's predictions (Retail\Quality.lua); a level what can be learned now
 local EVENTS = {'TRADE_SKILL_LIST_UPDATE', 'TRADE_SKILL_DATA_SOURCE_CHANGED', 'NEW_RECIPE_LEARNED', 'GET_ITEM_INFO_RECEIVED',
-    'SKILL_LINES_CHANGED', 'CURRENCY_DISPLAY_UPDATE', 'PLAYER_EQUIPMENT_CHANGED', 'TRAIT_CONFIG_UPDATED'}
+    'SKILL_LINES_CHANGED', 'CURRENCY_DISPLAY_UPDATE', 'PLAYER_EQUIPMENT_CHANGED', 'TRAIT_CONFIG_UPDATED', 'PLAYER_LEVEL_UP'}
 local LIST_EVENTS = {TRADE_SKILL_DATA_SOURCE_CHANGED = true, NEW_RECIPE_LEARNED = true}
 local SKILL_EVENTS = {PLAYER_EQUIPMENT_CHANGED = true, TRAIT_CONFIG_UPDATED = true}
 local LATER_EVENTS = {TRADE_SKILL_LIST_UPDATE = true, GET_ITEM_INFO_RECEIVED = true, CURRENCY_DISPLAY_UPDATE = true}
@@ -662,6 +674,9 @@ function draw_list(frame, list)
         local entry = list[state.first_row + i]
         row.recipe = entry and entry.recipe and entry.recipe.id or nil
         ns.draw_row_extras(row, entry)
+        local cell = row.recipe and not entry.recipe.learned and ns.learn_cell(entry.learn) or ''
+        row.learn:SetText(cell)
+        row.name:SetPoint('RIGHT', row, 'RIGHT', cell ~= '' and -(LEARN_WIDTH + 10) or -24, 0)
         if not entry then
             row:Hide()
         elseif entry.head then
@@ -671,7 +686,7 @@ function draw_list(frame, list)
         else
             local recipe = entry.recipe
             local color = recipe.learned and (colors[recipe.difficulty] or colors[3] or '') or GRAY
-            row.name:SetText(indent .. color .. recipe.name .. ns.ups_text(recipe) .. '|r')
+            row.name:SetText((recipe.learned and indent or '   ') .. color .. recipe.name .. ns.ups_text(recipe) .. '|r')
             row.chosen:SetShown(recipe.id == state.selected)
             row:Show()
         end
@@ -781,9 +796,9 @@ local function draw_crafting(frame, recipe)
     advice.verdict:SetText(kind and COLOR[kind] .. L[WORD[kind]] .. '|r' or '')
     advice.verdict:SetShown(kind ~= nil)
     -- (the game still owes an answer, its schematic or a prediction: asked again a few times, meanwhile
-    -- "loading" in the place of a sentence that says it has none)
-    local loading = retry(recipe.id, w == nil or w.owed)
-    local said = w and w.said or {}
+    -- "loading" in the place of a sentence that says it has none; of one not learned nothing is waited for)
+    local loading = retry(recipe.id, recipe.learned and (w == nil or w.owed))
+    local said = w and w.said or not recipe.learned and {L.R_UNLEARNED} or {}
     if loading and (w == nil or w.case == 'noforecast') then
         said = {L.R_LOADING}
     end
@@ -823,12 +838,25 @@ local function draw_gathering(frame, recipe)
     draw_tiers(side, top, {L.R_G_FIND, L.R_PRICE, '', L.ADVICE_HEAD_SALES, ''}, rows)
     advice.verdict:Hide()
     local said, owed = ns.gather_words()
-    retry(recipe.id, owed)
+    retry(recipe.id, recipe.learned and owed)
     local words = concat(said or {}, ' ')
     advice.words:SetText(words)
     advice.words:SetShown(words ~= '')
     advice.pool_label:Hide()
     advice.pool:Hide()
+end
+
+-- where one not learned comes from, under the sentences drawn (Trainer.lua, ns.source_words)
+local function draw_source(advice, recipe)
+    local words = concat(ns.source_words(recipe), '\n')
+    advice.source:SetText(words)
+    advice.source:ClearAllPoints()
+    if advice.words:IsShown() then
+        advice.source:SetPoint('TOPLEFT', advice.words, 'BOTTOMLEFT', 0, -12)
+    else
+        advice.source:SetPoint('TOPLEFT', advice, 'TOPLEFT', 2, -30)
+    end
+    advice.source:SetShown(words ~= '')
 end
 
 local function draw_recipe(frame, recipe)
@@ -846,6 +874,7 @@ local function draw_recipe(frame, recipe)
         advice.words:Hide()
         advice.pool_label:Hide()
         advice.pool:Hide()
+        advice.source:Hide()
         return
     end
     local s = not recipe.gathering and ns.schematic(recipe.id) or nil
@@ -861,6 +890,7 @@ local function draw_recipe(frame, recipe)
     else
         draw_crafting(frame, recipe)
     end
+    draw_source(advice, recipe)
 end
 
 -- everything drawn anew; nothing while the window is hidden (draw, below, protected)

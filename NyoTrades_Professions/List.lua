@@ -1,5 +1,5 @@
--- What the open profession has: whether it is the player's own, its name and skill, its learned recipes
--- by the game's categories, each recipe's materials and how often the bags (and the bank) make it, and
+-- What the open profession has: whether it is the player's own, its name and skill, its recipes
+-- by the game's categories (those not learned apart), each recipe's materials and how often the bags (and the bank) make it, and
 -- NyoTrades' profit of it. Nothing drawn here (Frame.lua draws it).
 -- The game is asked as its own profession window asks it (the client's interface source, branch forever
 -- 1.60.1: Blizzard_ProfessionsTemplates\Blizzard_Professions.lua, Professions.GetProfessionInfo and
@@ -286,10 +286,10 @@ local function category(id)
     return got or nil
 end
 
--- The open profession's learned recipes: {id, name, difficulty (0 optimal .. 3 trivial), category ({id,
+-- The open profession's recipes: {id, name, difficulty (0 optimal .. 3 trivial), category ({id,
 -- name, order} or nil), icon, favorite, skill (it can still raise the skill: the game's canSkillUp, and
--- not grey), ups (the skill points one making gives)}, and by their IDs. (Unlearned ones are left out
--- for now; their seam is here.) Of the profession shown alone, as the game's list keeps them
+-- not grey), ups (the skill points one making gives), learned}, and by their IDs. One not learned is no
+-- favourite, gives no skill and has no category (Groups.lua puts them in one group). Of the profession shown alone, as the game's list keeps them
 -- (IsRecipeInSkillLine with the profession's ID), where the client has that and it leaves any. Read once
 -- till the list changes (above); a favourite set from our window is changed here too (Groups.lua).
 function ns.recipes()
@@ -313,11 +313,13 @@ function ns.recipes()
     end
     for _, id in ipairs(ids) do
         local got, info = pcall(C_TradeSkillUI.GetRecipeInfo, id)
-        if got and type(info) == 'table' and info.learned ~= false and type(info.name) == 'string' then
+        if got and type(info) == 'table' and type(info.name) == 'string' then
+            local learned = info.learned ~= false
             local difficulty = type(info.relativeDifficulty) == 'number' and info.relativeDifficulty or 3
             difficulty = difficulty < 0 and 0 or difficulty > 3 and 3 or difficulty
-            out[#out + 1] = {id = id, name = info.name, difficulty = difficulty, category = category(info.categoryID), icon = info.icon,
-                favorite = info.favorite == true or info.favorite == nil and call('IsRecipeFavorite', id) == true, skill = info.canSkillUp ~= false and difficulty < 3,
+            out[#out + 1] = {id = id, name = info.name, difficulty = difficulty, category = learned and category(info.categoryID) or nil, icon = info.icon,
+                favorite = learned and (info.favorite == true or info.favorite == nil and call('IsRecipeFavorite', id) == true), learned = learned,
+                skill = learned and info.canSkillUp ~= false and difficulty < 3,
                 ups = type(info.numSkillUps) == 'number' and info.numSkillUps or 1}
             by_id[id] = out[#out]
         end
@@ -358,10 +360,13 @@ function ns.rows()
         if judged and judged.held > 0 then
             row.profit = judged.gap
         end
-        local materials = ns.materials(recipe.id)
-        row.can, row.all = ns.makeable(materials, count)
-        -- (its materials not given by the game yet: how often it can be made is not known; Groups.lua)
-        row.unknown = materials.unknown
+        -- (one not learned cannot be made: its materials are not asked of the game for the list)
+        if recipe.learned then
+            local materials = ns.materials(recipe.id)
+            row.can, row.all = ns.makeable(materials, count)
+            -- (its materials not given by the game yet: how often it can be made is not known; Groups.lua)
+            row.unknown = materials.unknown
+        end
         rows[i], rows.of[recipe.id] = row, row
     end
     -- (a recipe whose materials the game has not given yet: asked again at the next drawing)

@@ -22,6 +22,21 @@ L.SLOT = 'Slot: %s'
 L.SLOT_ALL = 'All slots'
 L.SLOT_TIP = 'Left click: next slot. Right click: all slots.'
 
+-- the recipes not learned: their group, the list's cell, their source (_FREE: no cost known)
+L.U_HEAD = 'Unlearned (%d)'
+L.U_HEAD_NOW = 'Unlearned (%d, %d learnable)'
+L.U_FROM = 'from %d'
+L.U_LEVEL = 'level %d'
+L.U_NOW = 'learnable'
+L.U_SOURCE = 'Source'
+L.U_TRAINER = 'Trainer: from skill %d, %s'
+L.U_TRAINER_FREE = 'Trainer: from skill %d'
+L.U_TRAINER_LEVEL = 'Trainer: from skill %d and level %d, %s'
+L.U_TRAINER_LEVEL_FREE = 'Trainer: from skill %d and level %d'
+L.U_S_NOW = 'You can learn this at the trainer now.'
+L.U_S_NO_DATA = 'No trainer data yet: talk to a trainer of this profession once.'
+L.U_S_NOT_SEEN = 'The trainers visited did not list it.'
+
 -- the recipe
 L.PICK = 'Choose a recipe on the left.'
 L.MATERIALS = 'Materials'
