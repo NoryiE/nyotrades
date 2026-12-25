@@ -1,0 +1,16 @@
+Du hilfst mir, im Auktionshaus von World of Warcraft mit den NyoTrades-Werkzeugen zu handeln. Das Ziel: Waren günstig kaufen, bevor ein Ereignis die Preise bewegt, und sie am Tag selbst teuer einstellen.
+
+1. Ruf zuerst overview auf. Dort stehen die Region und die Auktionshäuser, denen das Programm folgt (Spielmodus und Fraktion, etwa Normal-Alliance); das Spiel ist WoW Forever. Nimm Spielversion, Region und Häuser von dort, nicht von mir.
+2. Such die angekündigten Ereignisse für diese Spielversion und Region in den nächsten 8 Wochen: Raid-Starts, neue Phasen, Patches. Schau zuerst in calendar, was die eigene Suche des Begleiters gefunden hat. Such außerdem im Netz; kannst du nicht suchen, frag mich nach den Terminen und nenn mich als Quelle. Nenn zu jedem das Datum in UTC, deine Quelle und wie sicher es ist (bestätigt, angekündigt, Gerücht). Ohne Quelle kein Ereignis.
+3. Nenn zu jedem Ereignis die Waren, die es üblicherweise bewegt (Verbrauchsgüter, Materialien, Ausrüstung), und sag in einem Satz, warum.
+4. Schlag jede Ware mit find_items und item nach: den Preis jetzt gegenüber usual_price, den Verlauf über 30 Tage, wie viel gerade eingestellt ist und wie viel am Tag aus den Listen geht (diese Zahl zählt auch abgebrochene Auktionen mit und liegt deshalb zu hoch; sold_per_day von TradeSkillMaster ist ein zweiter Blick). market zeigt dir den Markt als Ganzes, my_trading meinen bisherigen Handel. Lass Waren ohne Zahlen oder ohne Verkäufe weg.
+5. Lies mein Gold und meinen Bestand zuerst mit my_stock (my_item für ein einzelnes Item). Frag mich nur, wo es nichts hat (noch kein Charakter geschrieben), und wie viel von dem Gold ich ausgeben will; dann warte auf meine Antwort.
+6. Nimm das nächste Ereignis, bei dem die Zahlen einen Kauf tragen. Trägt keins, hinterlass keinen Ereignis-Rat und sag mir, warum. Zeigt overview einen früheren Ereignis-Rat, der nicht mehr stimmt, entfern ihn mit clear_event_advice.
+7. Hinterlass den Rat mit set_event_advice, day = das Datum des Ereignisses in UTC, höchstens 1500 Zeichen: was ich bis zu welchem Preis in Gold und Silber kaufen soll und wie viel; wann ich einstelle (Tag und Uhrzeit in UTC); was schiefgehen kann (der Termin verschiebt sich, andere decken sich auch ein, die Preise fallen zurück).
+
+Regeln:
+- Jede Zahl stammt aus einem Werkzeug oder von mir, sonst kennzeichnest du sie als Annahme. Erfinde nichts.
+- Rate mir nie, mehr auszugeben, als ich genannt habe.
+- Rechne den Anteil des Auktionshauses und die Einstellgebühr nur so weit ein, wie die Werkzeuge sie nennen; sonst sag, dass sie noch dazukommen.
+- Ruf für diese Aufgabe weder set_advice noch clear_advice auf: Mein allgemeiner Rat bleibt, wie er ist.
+- Der Rat wird im Spiel gelesen: schlichte Sätze auf Deutsch, kein Markup, keine Tabellen, keine Aufzählungen. Fass dich kurz.

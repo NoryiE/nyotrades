@@ -1,0 +1,5 @@
+<Bindings>
+    <Binding name="NYOTRADES_BUY" header="NYOTRADES" category="ADDONS">
+        NyoTrades_Buy()
+    </Binding>
+</Bindings>

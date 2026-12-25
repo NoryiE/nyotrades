@@ -1,0 +1,31 @@
+## Interface: 16001, 120107
+## Title: NyoTrades Professions
+## Title-deDE: NyoTrades Berufe
+## Version: 0.6.1
+## Notes: NyoTrades' own profession window in the place of the game's: recipes, materials, what they make.
+## Notes-deDE: Das Berufsfenster von NyoTrades statt dem des Spiels: Rezepte, Material, was sie bringen.
+## Category: Auctions
+## IconTexture: Interface\Icons\Trade_BlackSmithing
+## Dependencies: NyoTrades
+## LoadOnDemand: 1
+
+Core.lua
+Locales\enUS.lua
+Locales\deDE.lua
+List.lua [AllowLoadGameType camelot]
+Retail\List.lua [ExcludeLoadGameType camelot]
+Groups.lua
+Book.lua [AllowLoadGameType camelot]
+Frame.lua [AllowLoadGameType camelot]
+Retail\Quality.lua [ExcludeLoadGameType camelot]
+Retail\Worth.lua [ExcludeLoadGameType camelot]
+Retail\Gather.lua [ExcludeLoadGameType camelot]
+Retail\Frame.lua [ExcludeLoadGameType camelot]
+Extras.lua
+Detail.lua [AllowLoadGameType camelot]
+Advice.lua [AllowLoadGameType camelot]
+Market.lua [AllowLoadGameType camelot]
+Overview.lua [AllowLoadGameType camelot]
+Dialog.lua
+Spells.lua [AllowLoadGameType camelot]
+Park.lua

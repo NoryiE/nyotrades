@@ -1,0 +1,39 @@
+NyoTrades - Erste Schritte
+==========================
+
+1. Python 3.9 oder neuer von python.org installieren. Dabei "Add python.exe to PATH" ankreuzen.
+2. Die beiden Ordner NyoTrades und NyoTrades_Professions aus dem Paket nach
+   World of Warcraft\_forever_\Interface\AddOns legen (für Retail: _retail_\Interface\AddOns).
+   Sie müssen direkt in AddOns liegen, nicht in einem weiteren Ordner.
+3. Im Ordner NyoTrades\fetcher die Datei "NyoTrades Companion.cmd" doppelt anklicken.
+   Windows warnt vielleicht vor der heruntergeladenen Datei. Mit "Weitere Informationen" und
+   "Trotzdem ausführen" startet sie.
+4. Im Browser öffnet sich die Seite des Begleiters mit der Ersteinrichtung:
+   - Blizzard-Zugang: Die Seite erklärt, wo es ihn gibt. Jeder Spieler braucht einen eigenen.
+     Er kostet nichts und darf nicht weitergegeben werden.
+   - Region bestätigen.
+   - Auktionshäuser wählen.
+5. Nach dem ersten Abruf im Spiel /reload eingeben.
+
+Das Fenster des Begleiters offen lassen: Er holt neue Preise, solange es offen ist.
+Nur einen Begleiter laufen lassen, auch wenn NyoTrades in Forever und in Retail installiert ist.
+
+
+NyoTrades - First steps
+=======================
+
+1. Install Python 3.9 or newer from python.org. Tick "Add python.exe to PATH" while doing so.
+2. Put the two folders NyoTrades and NyoTrades_Professions from the package into
+   World of Warcraft\_forever_\Interface\AddOns (for Retail: _retail_\Interface\AddOns).
+   They must lie directly in AddOns, not inside another folder.
+3. In the folder NyoTrades\fetcher, double-click the file "NyoTrades Companion.cmd".
+   Windows may warn about the downloaded file. "More info" and "Run anyway" start it.
+4. The companion's page opens in the browser with the first setup:
+   - Blizzard access: the page explains where to get it. Every player needs an access of their own.
+     It costs nothing and must not be passed on.
+   - Confirm the region.
+   - Choose the auction houses.
+5. After the first fetch, type /reload in the game.
+
+Leave the companion's window open: it fetches new prices for as long as it is open.
+Run one companion only, even with NyoTrades installed in both Forever and Retail.
