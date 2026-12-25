@@ -3,10 +3,10 @@
 --   head    the profession's name, its skill bar ("81/150", a bonus green: "15 (+25)/75") in the game's
 --           own fill, animated where the client can (List.lua, ns.bar_art; Detail.lua; a calm blue
 --           without it), the profession's chat link (Extras.lua), Classic (the game's window), close
---   left    the learned recipes, by the game's categories under heads that fold, the favourites first; a
---           button under them puts those not learned in their place, with the skill they need (Groups.lua,
---           Trainer.lua); a search box over them and our filters under them (Extras.lua); per row a star,
---           the name in the game's difficulty color (the skill points a making gives where more than
+--   left    the learned recipes, by the game's categories under heads that fold, the favourites first; on
+--           the page "Learn" those not learned in their place, with where they are learned and what that costs,
+--           a recommendation over them (Groups.lua, Learn.lua); a search box over them and our filters under
+--           them (Extras.lua); per row a star, the name in the game's difficulty color (the skill points a making gives where more than
 --           one), how often the bags make it (more with the bank grey: "1 +4 bank", as NyoTrades'
 --           Professions tab), NyoTrades' profit (Crafts.lua; where materials are held, what making
 --           brings over selling them: List.lua's rows)
@@ -23,6 +23,8 @@
 --           clicked, from NyoTrades' data: a few sentences, the price's curve with its level and a cost line,
 --           the daily inflow and outflow, a few figures. A material line under the mouse is lit faintly, the
 --           one whose market is shown a little more.
+-- The head's row (Extras.lua, ns.build_rubrics) puts the page "Skill up" (SkillPage.lua) in the columns' place
+-- and back, and "Learn" the recipes not learned in the learned ones' (state.rubric, ns.rubric_set).
 -- The three columns are one part (frame.body); in their place the overview page (Overview.lua) when the
 -- game's window stands for that (List.lua, ns.page), the head then saying "Professions" without a bar.
 -- The profession tabs stand outside the right edge (Overview.lua).
@@ -56,6 +58,8 @@ local RECIPE_WIDTH = WIDTH - 4 * PAD - LIST_WIDTH - MARKET_WIDTH
 local RECIPE_LEFT = 2 * PAD + LIST_WIDTH
 local MARKET_LEFT = RECIPE_LEFT + RECIPE_WIDTH + PAD
 local ROWS = floor((HEIGHT - LIST_TOP - 8 - FOOTER) / ROW_HEIGHT)
+-- the rows whose place the recommendation of "Learn" takes at the list's top (Learn.lua)
+local ADVICE_ROWS = 2
 -- the list's two number cells: how often, the profit (NyoTrades' widths for them)
 local CAN_WIDTH, PROFIT_WIDTH = 64, 96
 -- the materials shown at most (more are said in one line after them: "+2 more"), and their lines' height
@@ -68,6 +72,9 @@ local MATERIALS_TOP = 48
 local HAVE_WIDTH, COST_WIDTH = 96, 72
 local RECIPE_HEIGHT, FOOT = HEIGHT - TOP - 8 - FOOTER, 30
 local BAR_WIDTH, BAR_HEIGHT = 240, 16
+-- the head's row of pages: where it starts, its height; the profession's name no wider than leaves the bar
+-- its place before it
+local RUBRICS_LEFT, RUBRICS_HEIGHT, NAME_WIDTH = 400, 30, 120
 -- the bar's fill without the game's art: a calm blue
 local BLUE = {.25, .5, .85}
 local function head_y()
@@ -193,6 +200,16 @@ local function build_head(frame)
     classic:SetScript('OnLeave', hide_tip)
     frame.classic = classic
     ns.build_link_button(frame, head_y())
+    ns.build_rubrics(frame, RUBRICS_LEFT, head_y(), RUBRICS_HEIGHT)
+end
+
+-- (as wide as its words, to NAME_WIDTH: a longer name is cut)
+local function draw_name(frame, name)
+    frame.profession:SetText(name)
+    frame.profession:SetWidth(0)
+    if (tonumber((frame.profession:GetStringWidth())) or 0) > NAME_WIDTH then
+        frame.profession:SetWidth(NAME_WIDTH)
+    end
 end
 
 local function build_list(frame)
@@ -213,11 +230,9 @@ local function build_list(frame)
     frame.profit_head = text(heads, 'GameFontDisable', 'RIGHT')
     frame.profit_head:SetWidth(PROFIT_WIDTH)
     frame.profit_head:SetPoint('RIGHT', heads, 'RIGHT', -4, 0)
-    frame.profit_head:SetText(nt.L.COL_PROFIT)
     frame.can_head = text(heads, 'GameFontDisable', 'RIGHT')
     frame.can_head:SetWidth(CAN_WIDTH)
     frame.can_head:SetPoint('RIGHT', frame.profit_head, 'LEFT', -6, 0)
-    frame.can_head:SetText(nt.L.COL_CAN)
     frame.rows = {}
     for i = 1, ROWS do
         local row = CreateFrame('Button', nil, frame.body)
@@ -239,14 +254,19 @@ local function build_list(frame)
         row:SetScript('OnClick', ns.row_click)
         frame.rows[i] = row
     end
+    ns.build_mark(frame, LIST_TOP, LIST_WIDTH, ROW_HEIGHT)
+    ns.build_learn(frame, PAD, LIST_TOP, LIST_WIDTH, ADVICE_ROWS * ROW_HEIGHT)
+    -- (placed as it is drawn: under the recommendation on "Learn")
     frame.empty = text(frame.body, 'GameFontDisable')
-    frame.empty:SetPoint('TOPLEFT', PAD + 6, -(LIST_TOP + 6))
     ns.build_filters(frame)
     frame:EnableMouseWheel(true)
     -- (a scroll step: the rows alone, from the list drawn last; nothing asked of the game, nothing else
     -- drawn)
     frame:SetScript('OnMouseWheel', function(_, delta)
         if frame.page == 'overview' then
+            return
+        elseif state.rubric == 'skill' then
+            ns.skill_scroll(frame, delta)
             return
         end
         state.first_row = state.first_row - delta * 3
@@ -275,7 +295,7 @@ local function build_recipe(frame)
     recipe.pick = text(recipe, 'GameFontDisable')
     recipe.pick:SetPoint('TOPLEFT', 0, -8)
     recipe.pick:SetText(L.PICK)
-    ns.build_detail(recipe)
+    ns.build_detail(recipe, RECIPE_WIDTH)
     -- (the materials in one part, as far down as the lines over them reach: Detail.lua)
     local body = CreateFrame('Frame', nil, recipe)
     body:SetPoint('TOPLEFT', 0, -MATERIALS_TOP)
@@ -395,9 +415,10 @@ end
 -- so too the market's words whose time is past: another day, another minute where they say an age)
 local drawn_crafts, drawn_bank
 -- (SKILL_LINES_CHANGED: a profession learned, unlearned or its skill moved; the tabs and the overview.
--- TRACKED_RECIPE_UPDATE: "Track recipe" as the game has it. PLAYER_LEVEL_UP: what can be learned now)
+-- TRACKED_RECIPE_UPDATE: "Track recipe" as the game has it. PLAYER_LEVEL_UP: what can be learned now.
+-- PLAYER_MONEY: the gold short on "Learn", drawn for there alone)
 local EVENTS = {'TRADE_SKILL_LIST_UPDATE', 'TRADE_SKILL_DATA_SOURCE_CHANGED', 'BAG_UPDATE_DELAYED', 'NEW_RECIPE_LEARNED', 'GET_ITEM_INFO_RECEIVED',
-    'SKILL_LINES_CHANGED', 'TRACKED_RECIPE_UPDATE', 'PLAYER_LEVEL_UP'}
+    'SKILL_LINES_CHANGED', 'TRACKED_RECIPE_UPDATE', 'PLAYER_LEVEL_UP', 'PLAYER_MONEY'}
 local LIST_EVENTS = {TRADE_SKILL_LIST_UPDATE = true, TRADE_SKILL_DATA_SOURCE_CHANGED = true, NEW_RECIPE_LEARNED = true}
 
 function ns.build()
@@ -440,16 +461,23 @@ function ns.build()
     build_list(frame)
     build_recipe(frame)
     ns.build_market(frame, MARKET_LEFT, TOP + 4, RECIPE_HEIGHT)
+    ns.build_skill(frame)
     ns.build_overview(frame)
     ns.build_tabs(frame)
     local version = text(frame, 'GameFontDisableSmall', 'RIGHT')
     version:SetPoint('BOTTOMRIGHT', -PAD - 8, 8)
     version:SetText('v' .. tostring(nt.VERSION))
-    frame:SetScript('OnEvent', function(_, event)
+    frame:SetScript('OnEvent', function(_, event, id, success)
         if LIST_EVENTS[event] then
             ns.list_changed()
         elseif event == 'BAG_UPDATE_DELAYED' then
             ns.counts_changed()
+            ns.skill_news(event)
+        elseif event == 'GET_ITEM_INFO_RECEIVED' then
+            ns.skill_news(event, id, success)
+            ns.learn_news(id, success)
+        elseif event == 'PLAYER_MONEY' and state.rubric ~= 'learn' then
+            return
         elseif event == 'SKILL_LINES_CHANGED' then
             -- (the spells may have moved under the secure button: Spells.lua)
             ns.spell_button_hide()
@@ -462,7 +490,7 @@ function ns.build()
         if since >= 1 then
             since = 0
             if (nt.crafts_version and nt.crafts_version()) ~= drawn_crafts or (nt.bank_version and nt.bank_version()) ~= drawn_bank
-                or frame.page ~= 'overview' and ns.market_stale() then
+                or frame.page ~= 'overview' and state.rubric ~= 'skill' and ns.market_stale() then
                 ns.redraw_soon()
             end
         end
@@ -472,6 +500,8 @@ function ns.build()
             -- (an event this client does not know raises an error when asked for)
             pcall(self.RegisterEvent, self, event)
         end
+        -- (the bags may have moved while it was hidden)
+        ns.skill_news()
         ns.list_changed()
         ns.draw()
     end)
@@ -500,7 +530,7 @@ end
 
 local function draw_head(frame)
     local profession = ns.profession()
-    frame.profession:SetText(profession.name or '')
+    draw_name(frame, profession.name or '')
     local bar = frame.bar
     if profession.most then
         bar:Show()
@@ -512,11 +542,14 @@ local function draw_head(frame)
 end
 
 function draw_list(frame, list)
-    state.first_row = max(0, min(state.first_row, #list - ROWS))
+    -- (on "Learn" the list begins under the recommendation)
+    local skip = state.unlearned and ADVICE_ROWS or 0
+    state.first_row = max(0, min(state.first_row, #list - (ROWS - skip)))
+    ns.draw_mark(frame, #list, state.first_row, skip)
     -- (a recipe under a head stands in from it; a list without heads does not)
     local indent = list[1] and list[1].head and '   ' or ''
     for i, row in ipairs(frame.rows) do
-        local entry = list[state.first_row + i]
+        local entry = i > skip and list[state.first_row + i - skip] or nil
         row.recipe = entry and entry.recipe and entry.recipe.id or nil
         ns.draw_row_extras(row, entry)
         if not entry then
@@ -530,10 +563,11 @@ function draw_list(frame, list)
         else
             local recipe = entry.recipe
             row.name:SetText(indent .. ns.name_color(recipe, entry.learn) .. recipe.name .. ns.ups_text(recipe) .. '|r')
-            row.can:SetText(recipe.learned and ns.can_text(entry.can, entry.all) or ns.learn_cell(entry.learn))
+            -- (one not learned: where it is learned, and what that costs; Learn.lua)
+            row.can:SetText(recipe.learned and ns.can_text(entry.can, entry.all) or entry.offer.source)
             -- (a profit grey where nothing shows the product sells well: on paper only; Advice.lua says
             -- why. A loss stays red)
-            row.profit:SetText(entry.profit and (entry.sells or entry.profit <= 0) and dash.signed(entry.profit)
+            row.profit:SetText(not recipe.learned and entry.offer.price or entry.profit and (entry.sells or entry.profit <= 0) and dash.signed(entry.profit)
                 or entry.profit and GRAY .. '+' .. nt.money(entry.profit) .. '|r' or '')
             row.chosen:SetShown(recipe.id == state.selected)
             row:Show()
@@ -638,19 +672,26 @@ function ns.draw()
     drawn_bank = nt.bank_version and nt.bank_version()
     -- (the page the game's window stands for now: the profession's columns, or the overview in their place)
     local page = ns.page()
+    -- (the window opened: "Craft" first; the overview between two professions leaves the choice as it is)
+    if not frame.page then
+        state.rubric = 'craft'
+    end
     -- (another page, or the window opened: our dialog (a question about the page left) and the secure spell
-    -- button go, the list is the learned recipes' again)
+    -- button go, the list is the one of the head's row again)
     if page ~= frame.page then
         ns.view_reset()
         ns.dialog_close()
         ns.spell_button_hide()
     end
     frame.page = page
-    frame.body:SetShown(page ~= 'overview')
+    local skill = page ~= 'overview' and state.rubric == 'skill'
+    frame.body:SetShown(page ~= 'overview' and not skill)
+    frame.skill:SetShown(skill)
     frame.book:SetShown(page == 'overview')
     ns.draw_tabs(frame)
+    ns.draw_rubrics(frame, page ~= 'overview')
     if page == 'overview' then
-        frame.profession:SetText(L.OVERVIEW)
+        draw_name(frame, L.OVERVIEW)
         frame.bar:Hide()
         frame.link:Hide()
         -- (the columns hidden: nothing reads the market's curves under the mouse any more)
@@ -660,10 +701,17 @@ function ns.draw()
         return
     end
     draw_head(frame)
+    if skill then
+        ns.market_let_go(frame)
+        ns.draw_skill(frame)
+        return
+    end
     ns.draw_filters(frame)
     local list, known, any = ns.list(state.search)
-    -- (how often the bags make it: a heading over the learned ones' cells alone)
-    frame.can_head:SetShown(not state.unlearned)
+    -- (the two cells: how often the bags make it and the profit; of one not learned, its source and its price)
+    frame.can_head:SetText(state.unlearned and L.U_SOURCE or nt.L.COL_CAN)
+    frame.profit_head:SetText(state.unlearned and L.LE_PRICE or nt.L.COL_PROFIT)
+    ns.draw_learn(frame)
     -- (the recipe chosen stays chosen while the profession has it in the list shown, learned or not, the
     -- search aside; else the first)
     if not ns.in_view(known[state.selected]) then
@@ -683,6 +731,7 @@ function ns.draw()
     frame.list = list
     draw_list(frame, list)
     frame.empty:SetText(not any and (state.unlearned and L.U_NONE or L.LIST_EMPTY) or #list == 0 and (ns.filters_on() and L.LIST_NONE_FILTERED or L.LIST_NONE_FOUND) or '')
+    frame.empty:SetPoint('TOPLEFT', PAD + 6, -(LIST_TOP + 6 + (state.unlearned and ADVICE_ROWS * ROW_HEIGHT or 0)))
     frame.empty:SetShown(#list == 0)
     -- (nothing left by the search and filters: a button clears them; Extras.lua)
     frame.reset:SetShown(any and #list == 0)

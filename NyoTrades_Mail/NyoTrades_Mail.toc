@@ -1,0 +1,21 @@
+## Interface: 16001, 120107
+## Title: NyoTrades Mail
+## Title-deDE: NyoTrades Post
+## Version: 0.7.0
+## Notes: NyoTrades' own mailbox window in the place of the game's: the gold in it, what sold, what expires.
+## Notes-deDE: Das Postkastenfenster von NyoTrades statt dem des Spiels: das Gold darin, was verkauft ist, was abläuft.
+## Category: Auctions
+## IconTexture: Interface\Icons\INV_Letter_15
+## Dependencies: NyoTrades
+## LoadOnDemand: 1
+
+Core.lua
+Locales\enUS.lua
+Locales\deDE.lua
+Inbox.lua
+Take.lua
+Frame.lua
+Detail.lua
+Send.lua
+Dialog.lua
+Park.lua

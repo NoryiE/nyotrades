@@ -352,6 +352,7 @@ local function build_list(frame)
         end))
         frame.rows[i] = row
     end
+    ns.build_mark(frame, LIST_TOP, LIST_WIDTH, ROW_HEIGHT)
     frame.empty = text(frame.body, 'GameFontDisable')
     frame.empty:SetPoint('TOPLEFT', PAD + 6, -(LIST_TOP + 6))
     ns.build_view_button(frame, guarded)
@@ -451,7 +452,7 @@ local function build_advice(frame)
     side.words:SetWidth(ADVICE_WIDTH - 8)
     side.words:SetWordWrap(true)
     -- (under the sentences, at the top without any: draw_source)
-    ns.build_source(side, SOURCE_LINES)
+    ns.build_source(side, SOURCE_LINES, ADVICE_WIDTH - 8)
     for _, line in ipairs(side.source) do
         line.words:SetWidth(ADVICE_WIDTH - 8)
     end
@@ -671,6 +672,7 @@ end
 
 function draw_list(frame, list)
     state.first_row = max(0, min(state.first_row, #list - ROWS))
+    ns.draw_mark(frame, #list, state.first_row)
     local indent = list[1] and list[1].head and '   ' or ''
     for i, row in ipairs(frame.rows) do
         local entry = list[state.first_row + i]

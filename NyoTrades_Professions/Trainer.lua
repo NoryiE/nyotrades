@@ -8,9 +8,14 @@
 --             next rank of the profession and the profession itself, a service without its name yet (the
 --             game says when it has it) or without a skill needed
 --   kept      NyoTradesDB.craft_trainer = {locale, lines = {[the skill's name] = {[the recipe's name] =
---             'skill;level;copper;1 or 0 (an ability is asked besides)'}}}: the game gives names alone, no
---             IDs, so another language of the client begins anew. At most MOST_LINE recipes a skill and
---             MOST in all; nothing of a character in it
+--             'skill;level;copper;1 or 0 (an ability is asked besides)', then, where known, ';1,3': the
+--             trainers who listed it}}, who = {[number] = {name, place, visit, side}}}: the game gives names
+--             alone, no IDs, so another language of the client begins anew. At most MOST_LINE recipes a
+--             skill, MOST in all, MOST_WHO trainers, MOST_EACH of them a recipe; nothing of a character in it
+--   who       a trainer visited: the NPC's name (never a player's: npc_name), the zone, which visit was his
+--             last (a number that rises, no date), the sides whose characters saw him ('Alliance',
+--             'Alliance Horde'). Said of a recipe only to a character of such a side (ns.trainer_words); one
+--             seen again without a recipe keeps it, his window's filter may hide it
 --   a fact    what is kept of a recipe held against the character now (ns.trainer_finder): never saved
 --   tables    what the game's own data tables say of a recipe (Recipes\Forever.lua, Recipes\Retail.lua, both
 --             generated): the skills its colors change at, the items that teach it (ns.recipe_fact); the
@@ -22,12 +27,14 @@ local nt = ns.nt
 local L = ns.L
 
 local type, pairs, ipairs, pcall, select, tonumber, tostring, format, floor, min = type, pairs, ipairs, pcall, select, tonumber, tostring, string.format, math.floor, math.min
-local strmatch, gmatch = string.match, string.gmatch
+local strmatch, gmatch, strfind, concat, remove, sort = string.match, string.gmatch, string.find, table.concat, table.remove, table.sort
 
 local GRAY, GREEN, HEADING = nt.window_dash.GRAY, nt.window_dash.GREEN, nt.window_dash.HEADING
 -- the most recipes kept a skill and in all, the longest name kept, how long a burst of events is waited
 -- for (estimates)
 local MOST_LINE, MOST, LONGEST, SETTLE = 400, 4000, 120, .2
+-- the most trainers kept, and of them the most a recipe (estimates)
+local MOST_WHO, MOST_EACH = 100, 4
 -- whether this is WoW Forever (else Retail); the items that teach a recipe shown at most; the game's
 -- bindType of an item bound when picked up (C_Item.GetItemInfo's 14th value)
 local FOREVER, MOST_ITEMS, BIND_PICKUP = nt.game.id == 'forever', 2, 1
@@ -61,11 +68,25 @@ local function kept(create)
     end
 end
 
--- a value kept taken apart: skill, level, copper, whether an ability is asked; nil for anything else
+-- the trainers kept, as kept has the lines
+local function people(create)
+    if not kept(create) then
+        return nil
+    end
+    local all = NyoTradesDB.craft_trainer
+    if create and type(all.who) ~= 'table' then
+        all.who = {}
+    end
+    return type(all.who) == 'table' and all.who or nil
+end
+
+-- a value kept taken apart: skill, level, copper, whether an ability is asked, the trainers' numbers as
+-- written ("1,3", nil without: kept before trainers were); nil for anything else
 local function parse(value)
-    local rank, level, cost, extra = strmatch(type(value) == 'string' and value or '', '^(%d+);(%d+);(%d+);([01])$')
-    if rank then
-        return tonumber(rank), tonumber(level), tonumber(cost), extra == '1'
+    local rank, level, cost, extra, rest = strmatch(type(value) == 'string' and value or '', '^(%d+);(%d+);(%d+);([01])(.*)$')
+    local who = rest and strmatch(rest, '^;([%d,]+)$')
+    if rank and (who or rest == '') then
+        return tonumber(rank), tonumber(level), tonumber(cost), extra == '1', who
     end
 end
 
@@ -74,6 +95,107 @@ local function whole(value)
 end
 local function is_name(value)
     return type(value) == 'string' and value ~= '' and #value <= LONGEST
+end
+
+-- a name the game gives, nil for none and for one it keeps from addons (issecretvalue: such a value must not
+-- even be compared)
+local function clear_name(value)
+    if issecretvalue and issecretvalue(value) then
+        return nil
+    end
+    return is_name(value) and value or nil
+end
+
+-- the name of the NPC talked to; nil for a player, for whoever is not surely none, and for one the game does
+-- not name yet
+local function npc_name()
+    local player = ask('UnitIsPlayer', 'npc')
+    if issecretvalue and issecretvalue(player) or player ~= false then
+        return nil
+    end
+    local name, own = clear_name((ask('UnitName', 'npc'))), clear_name((ask('UnitName', 'player')))
+    return name and own and name ~= own and name ~= UNKNOWNOBJECT and name or nil
+end
+
+-- the character's side, the zone it is in
+local function own_side()
+    return clear_name((ask('UnitFactionGroup', 'player')))
+end
+local function own_zone()
+    return clear_name((ask('GetRealZoneText')))
+end
+
+-- a trainer kept by his number, nil for none and for one spoilt
+local function person(who, number)
+    local one = who and who[number]
+    return type(one) == 'table' and is_name(one.name) and is_name(one.place) and type(one.visit) == 'number' and type(one.side) == 'string' and one or nil
+end
+
+-- the trainer talked to put down as the last one visited: his number, nil where he has no name or there is no
+-- room for another; and whether anything changed by it
+local function visited()
+    local name, place, side = npc_name(), own_zone(), own_side()
+    local who = name and place and side and people(true)
+    if not who then
+        return nil, false
+    end
+    local number, free, last = nil, nil, 0
+    for i = 1, MOST_WHO do
+        local one = person(who, i)
+        if one then
+            last = one.visit > last and one.visit or last
+            number = number or one.name == name and one.place == place and i or nil
+        elseif who[i] == nil then
+            free = free or i
+        end
+    end
+    local one = who[number]
+    if not one then
+        if free then
+            who[free] = {name = name, place = place, visit = last + 1, side = side}
+        end
+        return free, free ~= nil
+    end
+    -- (each event of his window reads him again: that is no other visit)
+    local moved = one.visit < last
+    if moved then
+        one.visit = last + 1
+    end
+    if not strfind(one.side, side, 1, true) then
+        one.side, moved = one.side .. ' ' .. side, true
+    end
+    return number, moved
+end
+
+-- a recipe's trainers as written, with one more. Where they are too many, one of the character's own side
+-- goes, so that its visits never push out the other side's: first of those that side alone has seen, then of
+-- those both have, and only without any of the others; of these the one not visited for longest
+local function with_one(written, number)
+    local list, who, side = {}, people(), own_side()
+    for n in gmatch(written or '', '%d+') do
+        if tonumber(n) == number then
+            return written
+        end
+        list[#list + 1] = tonumber(n)
+    end
+    if not number then
+        return written
+    end
+    while #list >= MOST_EACH do
+        local oldest, least, nearest
+        for i, n in ipairs(list) do
+            local one = person(who, n)
+            local visit = one and one.visit or 0
+            -- (one spoilt: before all)
+            local far = (not one or one.side == side) and 0 or side and strfind(one.side, side, 1, true) and 1 or 2
+            if not least or far < nearest or far == nearest and visit < least then
+                oldest, least, nearest = i, visit, far
+            end
+        end
+        remove(list, oldest)
+    end
+    list[#list + 1] = number
+    return concat(list, ',')
 end
 
 -- a service of the trainer's by its number: {name, skill (its name), rank, level, cost, extra}, nil for
@@ -100,7 +222,8 @@ local function read()
     if not lines then
         return
     end
-    local total, sizes, moved = 0, {}, false
+    local total, sizes = 0, {}
+    local number, moved = visited()
     for skill, line in pairs(lines) do
         sizes[skill] = 0
         for _ in pairs(type(line) == 'table' and line or {}) do
@@ -118,8 +241,10 @@ local function read()
                 lines[one.skill] = line
             end
             -- (one learned already may name no cost: the one known stays)
-            local _, _, was_cost = parse(was)
+            local _, _, was_cost, _, was_who = parse(was)
             local value = format('%d;%d;%d;%d', one.rank, one.level, one.cost > 0 and one.cost or was_cost or 0, one.extra and 1 or 0)
+            local written = with_one(was_who, number)
+            value = written and value .. ';' .. written or value
             if was == nil then
                 sizes[one.skill], total = size + 1, total + 1
             end
@@ -207,8 +332,9 @@ end
 -- What the trainers say of the profession shown: a function (recipe) -> its fact, nil without one; and
 -- whether anything is kept of the profession. A fact: {rank, level, cost (copper, 0: not known), extra (an
 -- ability is asked besides), skilled (the skill is reached), above (it is not: the character's skill is
--- known and lower), now (it can be learned: skill and level
--- reached, no ability asked: whether the character has that one is not known)}. The skill's name is the
+-- known and lower), grown (the level is reached), now (it can be learned: skill and level
+-- reached, no ability asked: whether the character has that one is not known), who (the trainers who listed
+-- it, as written; nil: not known. ns.trainer_words)}. The skill's name is the
 -- profession's or, on Retail, may be the expansion's: both are looked under; nothing there, the lines that
 -- have its recipes (lines_alike).
 function ns.trainer_finder()
@@ -232,21 +358,68 @@ function ns.trainer_finder()
     end
     return function(recipe)
         for _, line in ipairs(own) do
-            local rank, needs, cost, extra = parse(line[recipe.name])
+            local rank, needs, cost, extra, who = parse(line[recipe.name])
             if rank then
                 local skilled = skill ~= nil and rank <= skill
                 local grown = needs <= 1 or level ~= nil and needs <= level
                 return {rank = rank, level = needs, cost = cost, extra = extra, skilled = skilled, above = skill ~= nil and rank > skill,
-                    now = skilled and grown and not extra}
+                    grown = grown, now = skilled and grown and not extra, who = who}
             end
         end
     end, #own > 0
 end
 
+-- Who teaches a recipe, by its fact: "Bengus Deepforge (Ironforge), also in Stormwind +1". Only trainers the
+-- character's own side has visited: one in the zone the character is in first, else the one visited last; then
+-- one more place, then how many places besides (another trainer in a place named is not said). fits (a
+-- function: whether words have room, nil: any have): what does not is left out from the end, never the
+-- first trainer. nil where none is known: the general words then.
+function ns.trainer_words(fact, fits)
+    local who, side = fact and fact.who and people(), own_side()
+    if not (who and side) then
+        return nil
+    end
+    local zone, list = own_zone(), {}
+    for n in gmatch(fact.who, '%d+') do
+        local one = person(who, tonumber(n))
+        if one and strfind(one.side, side, 1, true) then
+            list[#list + 1] = one
+        end
+    end
+    if #list == 0 then
+        return nil
+    end
+    sort(list, function(a, b)
+        local here, there = a.place == zone, b.place == zone
+        if here ~= there then
+            return here
+        end
+        return a.visit > b.visit
+    end)
+    local first, named, places = list[1], {[list[1].place] = true}, {}
+    for _, one in ipairs(list) do
+        if not named[one.place] then
+            named[one.place], places[#places + 1] = true, one.place
+        end
+    end
+    local words = first.name .. ' (' .. first.place .. ')'
+    if #places > 0 then
+        local also = words .. format(L.U_ALSO, places[1])
+        local all = #places > 1 and also .. ' +' .. #places - 1 or also
+        if not fits or fits(all) then
+            return all
+        elseif fits(also) then
+            return also
+        end
+    end
+    return words
+end
+
 -- What the game's data tables say of a recipe (Recipes\, generated: ns.recipe_facts), nil for one they do
 -- not have or without the files: {learn (the skill it can be learned at, nil where they state none: 1 or
 -- less), yellow, grey (the skills at which it turns so; nil both where they state none), ups (the skill
--- points a making gives), items (the IDs of the items that teach it)}. Kept by ID. The other game's
+-- points a making gives), items (the IDs of the items that teach it), item_skill ({[item ID] = the skill that
+-- item asks}: a last field an entry may lack, none where they state none)}. Kept by ID. The other game's
 -- tables, should a client load both files despite their .toc lines, are not read (by the build they are of).
 local facts, own_tables = {}, nil
 function ns.recipe_fact(id)
@@ -255,14 +428,23 @@ function ns.recipe_fact(id)
     end
     local fact = facts[id]
     if fact == nil then
-        local learn, yellow, grey, ups, items = strmatch(own_tables and ns.recipe_facts[id] or '', '^(%d+),(%d+),(%d+),(%d+),%d+,([%d/]*)$')
+        local learn, yellow, grey, ups, items, rest = strmatch(own_tables and ns.recipe_facts[id] or '', '^(%d+),(%d+),(%d+),(%d+),%d+,([%d/]*)(.*)$')
+        local skills = rest == '' and '' or rest and strmatch(rest, '^,([%d/]*)$')
         fact = false
-        if learn then
+        if learn and skills then
             learn, yellow, grey = tonumber(learn), tonumber(yellow), tonumber(grey)
             local stated = yellow > 0 or grey > 0
-            fact = {learn = learn > 1 and learn or nil, yellow = stated and yellow or nil, grey = stated and grey or nil, ups = tonumber(ups), items = {}}
+            fact = {learn = learn > 1 and learn or nil, yellow = stated and yellow or nil, grey = stated and grey or nil, ups = tonumber(ups), items = {}, item_skill = {}}
             for item in gmatch(items, '%d+') do
                 fact.items[#fact.items + 1] = tonumber(item)
+            end
+            -- (a place a teaching item, empty where the tables state no skill for it)
+            local place = 0
+            for asked in gmatch(skills .. '/', '(%d*)/') do
+                place = place + 1
+                if fact.items[place] then
+                    fact.item_skill[fact.items[place]] = tonumber(asked)
+                end
             end
         end
         facts[id] = fact
@@ -297,7 +479,7 @@ function ns.shade_unlearned(recipes)
     end
 end
 
--- As ns.trainer_finder's function, for the list's cells and order: where no trainer says anything of a
+-- As ns.trainer_finder's function, for the cells and order of Retail's list (Forever's: Learn.lua): where no trainer says anything of a
 -- recipe, the skill the tables state ({rank, tables = true}: never learnable now, what teaches it is not
 -- said by it)
 function ns.learn_finder()
@@ -339,26 +521,36 @@ end
 -- price is only asked, not the market's. That is a price far over the usual one which a seller or two ask
 -- alone, or at which nothing shows the item sells, however many ask it (GoodsTab.lua:201-234, 345); not one
 -- in a price jump now
-local function item_price(id)
-    local key = tostring(id)
+-- (ns.teaching_price: that price in copper and whether it is grey; nil without an offer, nil and nil and
+-- true for an item bound when picked up. Skill.lua counts by it, item_price says it)
+function ns.teaching_price(id)
     if ns.bound(id) then
-        return L.U_BOUND
+        return nil, nil, true
     end
+    local key = tostring(id)
     local ware, reading = nt.ware_of(key), nt.live(key)
     if not (ware and ware.price) or reading and reading.absent then
-        return L.U_AH_NONE
+        return nil
     end
-    local words = format(L.U_AH, nt.money(ware.price))
-    return ware.lone and not ware.jump and GRAY .. words .. '|r' or words
+    return ware.price, ware.lone and not ware.jump and true or false
+end
+local function item_price(id)
+    local price, grey, bound = ns.teaching_price(id)
+    if not price then
+        return bound and L.U_BOUND or L.U_AH_NONE
+    end
+    local words = format(L.U_AH, nt.money(price))
+    return grey and GRAY .. words .. '|r' or words
 end
 
--- Where a recipe not learned comes from, as lines {text, item (the ID of the item the line names)}: the
+-- Where a recipe not learned comes from, as lines {text, item (the ID of the item the line names), trainer
+-- (true: the trainer's line)}: the
 -- game's own text (GetRecipeSourceText, a function its documentation does not name); the trainer's line,
--- where one visited lists it; the items that teach it by the game's tables, each with its price under it
+-- where one visited lists it, with who he is under it (ns.trainer_words, fits as there); the items that teach it by the game's tables, each with its price under it
 -- once its name is there. Without any of these it is not known; on Forever a trainer is likely then where
 -- the tables have the recipe and no trainer of the profession was visited yet. The first line has the
 -- heading before it. Empty for a learned one.
-function ns.source_words(recipe)
+function ns.source_words(recipe, fits)
     if not recipe or recipe.learned ~= false then
         return {}
     end
@@ -380,7 +572,9 @@ function ns.source_words(recipe)
         local words = L[levelled and (paid and 'U_TRAINER_LEVEL' or 'U_TRAINER_LEVEL_FREE') or paid and 'U_TRAINER' or 'U_TRAINER_FREE']
         local cost = paid and nt.money(fact.cost) or nil
         words = levelled and format(words, fact.rank, fact.level, cost) or format(words, fact.rank, cost)
-        add(words .. (fact.now and '\n' .. L.U_S_NOW or ''))
+        local who = ns.trainer_words(fact, fits)
+        add(words .. (who and '\n' .. who or '') .. (fact.now and '\n' .. L.U_S_NOW or ''))
+        out[#out].trainer = true
     end
     local items = stated and stated.items or {}
     for i = 1, min(#items, MOST_ITEMS) do

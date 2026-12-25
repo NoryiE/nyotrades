@@ -1,7 +1,7 @@
 ## Interface: 16001, 120107
 ## Title: NyoTrades Professions
 ## Title-deDE: NyoTrades Berufe
-## Version: 0.6.3
+## Version: 0.7.0
 ## Notes: NyoTrades' own profession window in the place of the game's: recipes, materials, what they make.
 ## Notes-deDE: Das Berufsfenster von NyoTrades statt dem des Spiels: Rezepte, Material, was sie bringen.
 ## Category: Auctions
@@ -28,6 +28,9 @@ Extras.lua
 Detail.lua [AllowLoadGameType camelot]
 Advice.lua [AllowLoadGameType camelot]
 Market.lua [AllowLoadGameType camelot]
+Skill.lua [AllowLoadGameType camelot]
+SkillPage.lua [AllowLoadGameType camelot]
+Learn.lua [AllowLoadGameType camelot]
 Overview.lua [AllowLoadGameType camelot]
 Dialog.lua
 Spells.lua [AllowLoadGameType camelot]

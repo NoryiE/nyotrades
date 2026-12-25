@@ -17,7 +17,7 @@
 --             failed at the player's UNIT_SPELLCAST_INTERRUPTED or _FAILED of it; the profession left at
 --             TRADE_SKILL_CLOSE or TRADE_SKILL_SHOW (another opened) and as our window hides; neither begun
 --             nor made three seconds after the click (refused without an event): over. Listened to only
---             while one runs.
+--             while one runs. The button of "Skill up" (SkillPage.lua) crafts and stops by the same.
 --   the bar   the skill bar's fill animated as the game's (Blizzard_ProfessionsRankBar.xml: a FlipBook of
 --             two columns, as many rows as the sheet is 34 high, two seconds, once, as the profession or
 --             the skill changes); a client without that kind of animation keeps the still picture.
@@ -70,9 +70,15 @@ function ns.time_words(seconds)
 end
 
 -- the cooldown left in seconds, nil where none runs (a charge left counts as none, as the game's
--- Professions.IsRecipeOnCooldown)
+-- Professions.IsRecipeOnCooldown). One seen on cooldown is remembered till the next reload, never saved
+-- (ns.cooled: Skill.lua leaves it out, ready or not); not one of a moment, which may be the game's global one
+local MOMENT = 2
+ns.cooled = {}
 function ns.cooldown_left(id)
     local left, _, charges = call('GetRecipeCooldown', id)
+    if type(left) == 'number' and left > MOMENT then
+        ns.cooled[id] = true
+    end
     if type(left) ~= 'number' or left <= 0 or type(charges) == 'number' and charges > 0 then
         return nil
     end
@@ -153,8 +159,8 @@ local function build_track(side)
     side.track = box
 end
 
--- the head's and the lines' parts (Frame.lua, build_recipe)
-function ns.build_detail(side)
+-- the head's and the lines' parts (Frame.lua, build_recipe; width: the column's)
+function ns.build_detail(side, width)
     local product = CreateFrame('Button', nil, side)
     product:SetAllPoints(side.icon)
     product:SetScript('OnClick', product_click)
@@ -171,7 +177,8 @@ function ns.build_detail(side)
         end
         side[name] = line
     end
-    ns.build_source(side, DESCRIPTION_LINES)
+    -- (as wide as place puts the lines: 2 in at each side)
+    ns.build_source(side, DESCRIPTION_LINES, width - 4)
 end
 
 -- once a minute while a cooldown is shown: drawn anew (nothing while the window is hidden)
@@ -181,8 +188,9 @@ local function tick()
     ns.draw()
 end
 
--- (a line put under the one before, or hidden; how far down the next one goes)
-local function place(side, line, words, y)
+-- (a line put under the one before, or hidden; how far down the next one goes. rows: the most it may have,
+-- nil: DESCRIPTION_LINES)
+local function place(side, line, words, y, rows)
     line:ClearAllPoints()
     if not words then
         line:Hide()
@@ -193,7 +201,7 @@ local function place(side, line, words, y)
     line:SetPoint('TOPRIGHT', side, 'TOPRIGHT', -2, -y)
     line:Show()
     local height = tonumber((line:GetStringHeight())) or LINE_HEIGHT
-    return y + min(DESCRIPTION_LINES * LINE_HEIGHT, height < LINE_HEIGHT and LINE_HEIGHT or height) + 4
+    return y + min((rows or DESCRIPTION_LINES) * LINE_HEIGHT, height < LINE_HEIGHT and LINE_HEIGHT or height) + 4
 end
 
 -- The head's and the lines' parts drawn for the recipe chosen (nil: none). Returns how far below the
@@ -209,8 +217,8 @@ function ns.draw_detail(side, recipe, materials)
     local y = place(side, side.description, id and not materials.item and description(id) or nil, LINES_TOP)
     y = place(side, side.tools, id and tools_text(id) or nil, y)
     y = place(side, side.cooldown, left and RED .. format(L.COOLDOWN, ns.time_words(left)) .. '|r' or nil, y)
-    ns.draw_source(side, recipe, function(line, words)
-        y = place(side, line, words, y)
+    ns.draw_source(side, recipe, function(line, words, rows)
+        y = place(side, line, words, y, rows)
     end)
     if left and not ticking then
         ticking = true
@@ -293,11 +301,11 @@ function ns.craft_reset()
     end
 end
 
--- In the player's click on Create or Create all. While a craft runs: Create stops it (StopRecipeRepeat),
--- whatever recipe is chosen; nothing else starts. Else, unless the button is off, CraftRecipe with the
--- amount; counted where more than one, it went through and the client can stop it. (Not held back in
--- combat: the game says whether it crafts; only the count may not stick: guard.)
-function ns.create_click(button, amount)
+-- In the player's click on a button that crafts: a recipe, so many times. While a craft runs: one that reads
+-- Stop stops it (StopRecipeRepeat), whatever recipe it is of; nothing else starts. Else, unless the button is
+-- off, CraftRecipe with the amount; counted where more than one, it went through and the client can stop it.
+-- (Not held back in combat: the game says whether it crafts; only the count may not stick: guard.)
+function ns.craft_click(button, id, amount)
     if craft then
         if button.stop then
             local stop = ns.api('StopRecipeRepeat')
@@ -309,29 +317,46 @@ function ns.create_click(button, amount)
         end
         return
     end
-    if button.off or not state.selected or (amount or 0) < 1 then
+    -- (one that still reads Stop though its craft has just ended: drawn anew, nothing started)
+    if button.stop then
+        ns.draw()
         return
     end
-    -- (one not learned: its buttons are hidden, and nothing is asked of the game)
+    if button.off or not id or (amount or 0) < 1 then
+        return
+    end
+    -- (one not learned: its buttons are hidden or off, and nothing is asked of the game)
     local _, known = ns.recipes()
-    if known[state.selected] and not known[state.selected].learned then
+    if known[id] and not known[id].learned then
         return
     end
-    local ok = pcall(C_TradeSkillUI.CraftRecipe, state.selected, amount)
+    local ok = pcall(C_TradeSkillUI.CraftRecipe, id, amount)
     if ok and amount > 1 and ns.api('StopRecipeRepeat') then
-        craft_start(state.selected, amount)
+        craft_start(id, amount)
         ns.draw()
     end
 end
 
+-- Create or Create all clicked: the recipe chosen
+function ns.create_click(button, amount)
+    ns.craft_click(button, state.selected, amount)
+end
+
+-- While a craft runs: the button drawn as "Stop (n)". Returns whether one runs
+function ns.stop_button(button)
+    local left = ns.craft_left()
+    button.stop = left and true or nil
+    if left then
+        button.off = nil
+        button.label:SetFontObject('GameFontHighlightSmall')
+        button.label:SetText(format(L.STOP, left))
+    end
+    return left ~= nil
+end
+
 -- While a craft runs: Create drawn as "Stop (n)" whatever recipe is chosen, Create all off; else Create
 function ns.draw_stop(side)
-    local left = ns.craft_left()
-    side.create.stop = left and true or nil
-    if left then
-        side.create.off = nil
-        side.create.label:SetFontObject('GameFontHighlightSmall')
-        side.create.label:SetText(format(L.STOP, left))
+    if ns.stop_button(side.create) then
         side.all.off = L.CREATE_RUNNING
         side.all.label:SetFontObject('GameFontDisableSmall')
     else

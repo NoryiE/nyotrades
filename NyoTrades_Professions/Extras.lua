@@ -3,10 +3,13 @@
 --   a row     a star at its left (a favourite of the game's: a click sets or clears it, SetRecipeFavorite),
 --             the skill points a making gives after the name where more than one; a group's head a
 --             plus or minus at its right end, and a click on it folds or unfolds the group
---   the foot  under the list: "Makeable", "Gives skill" (on: gold; grey and without effect over the list
---             of those not learned), the slot choice (a click the next slot, a right click all slots; shown
---             where the profession makes things worn), and at its right end "Unlearned": a click swaps the
---             list for the recipes not learned (gold then), another swaps it back (Retail's foot: this alone)
+--   the mark  right of the rows, while the list is longer than they show: how long it is, where one is
+--   the pages in the head: "Craft" (the three columns), "Skill up" (SkillPage.lua), "Learn" (the three columns
+--             with the recipes not learned: Learn.lua); Forever's window alone
+--   the foot  under the list: "Makeable", "Gives skill" (on: gold), the slot choice (a click the next slot, a
+--             right click all slots; shown where the profession makes things worn; on "Learn" it alone).
+--             Retail's foot: "Unlearned" alone, at its right end: a click swaps the
+--             list for the recipes not learned (gold then), another swaps it back
 --   names     a recipe's name in its difficulty's color, learned or not (ns.name_color)
 --   empty     where the search and filters leave nothing, a button that clears them all
 --   links     shift-click on a row: the recipe's link into the chat box open (the recipe's own where the
@@ -21,7 +24,7 @@ local nt = ns.nt
 local L = ns.L
 local state = ns.state
 
-local type, pcall, ipairs, format, tostring, tonumber, select, min, floor = type, pcall, ipairs, format, tostring, tonumber, select, math.min, math.floor
+local type, pcall, ipairs, format, tostring, tonumber, select, min, max, floor = type, pcall, ipairs, format, tostring, tonumber, select, math.min, math.max, math.floor
 local gmatch, gsub, concat = string.gmatch, string.gsub, table.concat
 
 local look, dash = nt.window_look, nt.window_dash
@@ -41,6 +44,10 @@ local LETTER_WIDTH = 6
 local WHITE = '|cffffffff'
 -- the most lines a source has: the game's text, the trainer's, two items with their prices, "+2 more"
 local SOURCE_LINES = 7
+-- the rows a trainer's line may need: what he asks (two where it wraps), who he is, that it can be learned now
+local TRAINER_ROWS = 4
+-- the mark beside the list: its width, the gap between the rows and it (12 are free there), its least height
+local MARK_WIDTH, MARK_GAP, MARK_LEAST = 3, 4, 12
 
 -- a function of the game's professions called under pcall; its first value, nil without it
 local function call(name, ...)
@@ -159,11 +166,25 @@ function ns.hover_item(frame, id)
     end
 end
 
+-- Whether words in a font stand in one row of a width: a function of the words, which measures them by a text
+-- never shown
+function ns.text_fits(side, font, width)
+    local measure = text(side, font)
+    measure:Hide()
+    return function(words)
+        measure:SetText(words)
+        local wide = measure:GetStringWidth()
+        return type(wide) ~= 'number' or wide <= width
+    end
+end
+
 -- The lines of where a recipe not learned comes from (Trainer.lua, ns.source_words), built with the
 -- recipe's column (Detail.lua) or the judgement's (Retail\Frame.lua): side.source, each {words (its text),
--- hover (over it: the item it names)}, at most rows rows of words each
-function ns.build_source(side, rows)
-    side.source = {}
+-- hover (over it: the item it names)}, at most rows rows of words each, a trainer's TRAINER_ROWS at least;
+-- width: how wide they are (a trainer's name and places are kept to one row)
+function ns.build_source(side, rows, width)
+    side.source, side.source_rows = {}, rows
+    side.source_fits = ns.text_fits(side, 'GameFontHighlightSmall', width)
     for i = 1, SOURCE_LINES do
         local words = text(side, 'GameFontHighlightSmall')
         words:SetWordWrap(true)
@@ -171,14 +192,92 @@ function ns.build_source(side, rows)
         side.source[i] = {words = words, hover = ns.item_cover(side, words, 'line', true)}
     end
 end
--- and drawn: place(words, said) puts a line's text where it belongs, under those before (said nil: no such
--- line, hidden)
+-- and drawn: place(words, said, rows) puts a line's text where it belongs, under those before (said nil: no
+-- such line, hidden; rows: the most it may have)
 function ns.draw_source(side, recipe, place)
-    local lines = ns.source_words(recipe)
+    local lines = ns.source_words(recipe, side.source_fits)
     for i, line in ipairs(side.source) do
         local one = lines[i]
-        place(line.words, one and one.text)
+        local rows = one and one.trainer and max(side.source_rows, TRAINER_ROWS) or side.source_rows
+        line.words:SetMaxLines(rows)
+        place(line.words, one and one.text, rows)
         ns.hover_item(line.hover, one and one.item)
+    end
+end
+
+-- The mark right of the list (both windows): how much of it the rows show, and where in it they are; the look
+-- of NyoTrades' own (its Window\TodayTab.lua, m.thumb). A picture in the gap beside the rows, MARK_GAP from
+-- them: no mouse. top, width: where the first row starts, how wide the rows are; tall: a row's height
+function ns.build_mark(frame, top, width, tall)
+    local mark = fill(frame.body, 1, 1, 1, .22, 'OVERLAY')
+    mark:SetWidth(MARK_WIDTH)
+    mark:Hide()
+    mark.top, mark.left, mark.tall = top, PAD + width + MARK_GAP, tall
+    frame.mark = mark
+end
+-- and drawn with the rows: all, the list's rows (heads too); first, how many are above those shown; skip, how
+-- many of the rows at the top the list does not use (nil: none). At the
+-- last row it ends exactly where the rows do, at its least height too
+function ns.draw_mark(frame, all, first, skip)
+    skip = skip or 0
+    local mark, rows = frame.mark, #frame.rows - skip
+    mark:SetShown(all > rows)
+    if all > rows then
+        local seen = rows * mark.tall
+        local height = max(MARK_LEAST, seen * rows / all)
+        mark:SetHeight(height)
+        mark:SetPoint('TOPLEFT', mark.left, -(mark.top + skip * mark.tall + first / (all - rows) * (seen - height)))
+    end
+end
+
+-- The row of the window's pages in its head (Forever's: Frame.lua), in the look of NyoTrades' own tabs (its
+-- Window\Frame.lua): icon and name, gold with a gold line under the one shown (state.rubric). left, y: where
+-- it starts from the head's left end, its middle; height: a tab's. (A page: its key, its name's text, its icon,
+-- one of NyoTrades' by its name or a file)
+local RUBRICS = {{'craft', 'TAB_CRAFT', 'crafts'}, {'skill', 'TAB_SKILL', 'learn'}, {'learn', 'TAB_LEARN', [[Interface\Icons\INV_Scroll_03]]}}
+function ns.build_rubrics(frame, left, y, height)
+    frame.rubrics = {}
+    for i, one in ipairs(RUBRICS) do
+        local tab = CreateFrame('Button', nil, frame)
+        tab.icon = tab:CreateTexture(nil, 'ARTWORK')
+        tab.icon:SetSize(16, 16)
+        tab.icon:SetPoint('LEFT', 8, 0)
+        tab.icon:SetTexture(dash.ICONS[one[3]] or one[3])
+        tab.icon:SetTexCoord(.08, .92, .08, .92)
+        tab.key, tab.name = one[1], L[one[2]]
+        tab.label = text(tab, 'GameFontNormal')
+        tab.label:SetPoint('LEFT', tab.icon, 'RIGHT', 6, 0)
+        tab.label:SetText(tab.name)
+        tab:SetSize(8 + 16 + 6 + (tonumber((tab.label:GetStringWidth())) or 60) + 8, height)
+        if i > 1 then
+            tab:SetPoint('LEFT', frame.rubrics[i - 1], 'RIGHT', 2, 0)
+        else
+            tab:SetPoint('LEFT', frame, 'TOPLEFT', left, y)
+        end
+        tab.under = fill(tab, 1, .82, 0, 1, 'ARTWORK')
+        tab.under:SetPoint('BOTTOMLEFT', 6, 0)
+        tab.under:SetPoint('BOTTOMRIGHT', -6, 0)
+        tab.under:SetHeight(2)
+        local hover = fill(tab, 1, 1, 1, .05, 'HIGHLIGHT')
+        hover:SetAllPoints()
+        tab:SetScript('OnClick', function(self)
+            if state.rubric ~= self.key then
+                ns.rubric_set(self.key)
+                ns.draw()
+            end
+        end)
+        frame.rubrics[i] = tab
+    end
+end
+-- and drawn (shown: not over the overview page)
+function ns.draw_rubrics(frame, shown)
+    for _, tab in ipairs(frame.rubrics) do
+        local on = tab.key == state.rubric
+        tab.label:SetText((on and '|cffffd100' or '|cffc0c0c0') .. tab.name .. '|r')
+        tab.icon:SetDesaturated(not on)
+        tab.icon:SetAlpha(on and 1 or .75)
+        tab.under:SetShown(on)
+        tab:SetShown(shown)
     end
 end
 
@@ -343,7 +442,7 @@ local function slot_words(name)
     return (gsub(concat(cut), '%s+$', '')) .. '\226\128\166'
 end
 
--- The button at the foot's right end: the recipes not learned in the list's place, and back (Groups.lua,
+-- Retail's button at the foot's right end: the recipes not learned in the list's place, and back (Groups.lua,
 -- ns.view_toggle). guard: what makes a handler a protected one (Retail\Frame.lua), nil for none
 function ns.build_view_button(frame, guard)
     local button = foot_button(frame, 'view', L.U_BUTTON)
@@ -364,11 +463,8 @@ function ns.build_filters(frame)
     for _, field in ipairs({'makeable', 'skill'}) do
         local button = foot_button(frame, field, field == 'makeable' and L.FILTER_MAKEABLE or L.FILTER_SKILL)
         button:SetScript('OnClick', function()
-            -- (off over those not learned: its state is kept for the learned ones)
-            if not state.unlearned then
-                state[field], state.first_row = not state[field] or nil, 0
-                ns.draw()
-            end
+            state[field], state.first_row = not state[field] or nil, 0
+            ns.draw()
         end)
         filters[field] = button
     end
@@ -385,7 +481,6 @@ function ns.build_filters(frame)
     end)
     filters.slot = slot
     frame.filters = filters
-    ns.build_view_button(frame)
     -- where nothing is left: all cleared at once
     local reset = look.flat_button(frame.body, 140, 20, L.RESET_FILTERS)
     reset:SetPoint('TOPLEFT', frame.empty, 'BOTTOMLEFT', 0, -10)
@@ -399,18 +494,17 @@ function ns.build_filters(frame)
     frame.reset = reset
 end
 
--- the filters drawn (before the list: a slot the list shown does not offer is let go)
+-- the filters drawn (before the list: a slot the list shown does not offer is let go). Over those not learned
+-- the slot alone, at the foot's start; the other two keep their state for the learned ones
 function ns.draw_filters(frame)
     local filters = frame.filters
     -- (first: it reads the recipes, and another profession than before puts the view back; List.lua)
     local choices, asked = ns.slot_choices()
     for _, field in ipairs({'makeable', 'skill'}) do
-        local button, holds = filters[field], not state.unlearned
-        button.on:SetShown(holds and state[field] == true)
-        button.label:SetFontObject(holds and 'GameFontHighlightSmall' or 'GameFontDisableSmall')
-        button:SetEnabled(holds)
+        filters[field].on:SetShown(state[field] == true)
+        filters[field]:SetShown(not state.unlearned)
     end
-    ns.draw_view_button(frame)
+    filters.slot:SetPoint('BOTTOMLEFT', PAD + (state.unlearned and 0 or FOOT.slot[1]), 5)
     local known = false
     for _, name in ipairs(choices) do
         known = known or name == state.slot

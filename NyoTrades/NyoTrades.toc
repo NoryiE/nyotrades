@@ -1,6 +1,6 @@
 ## Interface: 16001, 120107
 ## Title: NyoTrades
-## Version: 0.6.3
+## Version: 0.7.0
 ## Notes: Auction house prices and price trends from Blizzard's API, fetched by the program in the fetcher folder.
 ## Notes-deDE: Auktionshauspreise und Preisverläufe aus Blizzards API, geholt vom Programm im Ordner fetcher.
 ## Category: Auctions

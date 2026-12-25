@@ -25,6 +25,9 @@
 --                 each material costs
 --   Market.lua    the market's column: the market of the recipe's product or of a material clicked, from
 --                 NyoTrades' data (its words, its curves: nt.window_dash's new_curves, fill_curves)
+--   Skill.lua     the cheapest way to raise the skill: which recipe from which skill on, what to learn for it
+--   SkillPage.lua the page "Skill up" in the columns' place: the next step, its shopping, the way
+--   Learn.lua     the page "Learn": the groups and cells of the recipes not learned, and which one is worth it
 --   Overview.lua  the window's other page, "Professions" (the game's overview page, ours), and the
 --                 profession tabs at its right edge
 --   Dialog.lua    our small dialogs over the window: a question to confirm (unlearning), a notice
@@ -54,8 +57,10 @@ ns.L = setmetatable({}, {__index = function(_, key) return key end})
 -- saved (makeable, skill: true while on; slot: a slot's name; Groups.lua); the material whose market the
 -- market's column shows (market_item, nil: the product) and the recipe it is of (market_recipe; Market.lua);
 -- whether the list shows the recipes not learned (unlearned: true while so, never saved; Groups.lua), and
--- the slot chosen in the list not shown (other_slot, never saved)
-ns.state = {selected = nil, first_row = 0, search = '', amount = 1, page = nil, makeable = nil, skill = nil, slot = nil,
+-- the slot chosen in the list not shown (other_slot, never saved); which part of the profession's page is
+-- shown (rubric: 'craft', the three columns, 'skill', SkillPage.lua, or 'learn', the columns with the recipes
+-- not learned, Learn.lua; never saved, 'craft' whenever the window opens)
+ns.state = {rubric = 'craft', selected = nil, first_row = 0, search = '', amount = 1, page = nil, makeable = nil, skill = nil, slot = nil,
     market_item = nil, market_recipe = nil, unlearned = nil, other_slot = nil}
 
 -- A function of the game's professions (C_TradeSkillUI), nil where this client has none of that name.
