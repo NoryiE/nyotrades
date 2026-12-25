@@ -6,13 +6,15 @@
 -- Its files, in their order (NyoTrades_Professions.toc):
 --   Core.lua      NyoTrades' table taken (NyoTrades_Join, NyoTrades.lua), this addon's own state, its texts
 --   Locales\      its texts; a sentence NyoTrades has already is taken from NyoTrades (nt.L)
+--   Recipes\      what the game's data tables say of each recipe (generated, a file a game: Trainer.lua)
 --   List.lua      what the open profession has: its name and skill, its recipes by the game's
 --                 categories, their materials and how often they can be made; NyoTrades' profit of each;
 --                 and which view of ours the game's window stands for (ns.own_view)
---   Groups.lua    the list as drawn: its groups that fold, the favourites, our filters and the search, the
---                 recipes not learned last
+--   Groups.lua    the list as drawn: its groups that fold, the favourites, our filters and the search; or in
+--                 its place the recipes not learned
 --   Trainer.lua   what the profession trainers teach, read while the player is at one, and what it says of a
---                 recipe not learned: from which skill, whether now
+--                 recipe not learned: from which skill, whether now; with the tables above, its color and
+--                 where it comes from
 --   Book.lua      the player's professions as the game's overview page knows them, their spells, and what
 --                 a click or a drag on one may do (open the profession, pick it up, link it)
 --   Frame.lua     the window: the head (profession, skill bar, Classic), the list, the recipe with its
@@ -50,9 +52,11 @@ ns.L = setmetatable({}, {__index = function(_, key) return key end})
 -- the search's words, the amount to make; and the page the player chose in our window while the game's
 -- is shown (page: 'profession' or 'overview', nil till chosen; List.lua, ns.own_view); our filters, not
 -- saved (makeable, skill: true while on; slot: a slot's name; Groups.lua); the material whose market the
--- market's column shows (market_item, nil: the product) and the recipe it is of (market_recipe; Market.lua)
+-- market's column shows (market_item, nil: the product) and the recipe it is of (market_recipe; Market.lua);
+-- whether the list shows the recipes not learned (unlearned: true while so, never saved; Groups.lua), and
+-- the slot chosen in the list not shown (other_slot, never saved)
 ns.state = {selected = nil, first_row = 0, search = '', amount = 1, page = nil, makeable = nil, skill = nil, slot = nil,
-    market_item = nil, market_recipe = nil}
+    market_item = nil, market_recipe = nil, unlearned = nil, other_slot = nil}
 
 -- A function of the game's professions (C_TradeSkillUI), nil where this client has none of that name.
 -- Every one beyond those NyoTrades' Crafts.lua already uses is asked for this way and called under pcall.

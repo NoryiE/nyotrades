@@ -37,7 +37,7 @@ local nt = ns.nt
 local L = ns.L
 local state = ns.state
 
-local type, pcall, select, tostring, format, ipairs, floor, max, concat = type, pcall, select, tostring, format, ipairs, floor, max, table.concat
+local tostring, format, ipairs, floor, max, concat = tostring, format, ipairs, floor, max, table.concat
 
 local look, dash = nt.window_look, nt.window_dash
 local text, fill = dash.text, dash.fill
@@ -48,25 +48,11 @@ local WIDTH, GUTTER, BODY_CHART, CHART_HEIGHT, LINE_HEIGHT = dash.DETAIL_WIDTH, 
 local HEAD, FIGURES = 42, 5
 -- a small letter's width guessed, for whether the head's second line fits (an estimate)
 local LETTER_WIDTH = 5.5
--- the game's bindType of an item bound when picked up (C_Item.GetItemInfo's 14th value)
-local BIND_PICKUP = 1
 -- (the words leave out what rests on the player's own stock and auctions: the recipe's column counts
 -- what is held, and NyoTrades counts it anew only for its own window; the product's also how it sells:
 -- the recipe's column says it)
 local OMIT_PRODUCT, OMIT_MATERIAL = {sold = true, held = true}, {held = true}
 local DAY = 86400
-
--- whether the game says the item binds when picked up (false where it does not know the item yet)
-local function bound(id)
-    local get = C_Item and C_Item.GetItemInfo or GetItemInfo
-    if type(get) ~= 'function' then
-        return false
-    end
-    local ok, bind = pcall(function()
-        return (select(14, get('item:' .. tostring(id))))
-    end)
-    return ok and bind == BIND_PICKUP
-end
 
 -- (the note of the words: the first of the lowest rank, as NyoTrades' item_text picks it)
 local function pick(notes)
@@ -117,7 +103,7 @@ function ns.market_data(recipe, materials)
     if kept and kept.base == base and kept.day == day and kept.minute == (kept.minute and now_minute()) then
         return kept
     end
-    local data = {base = base, id = id, key = key, product = product, name = name, quality = quality, icon = icon, bound = bound(id), day = day}
+    local data = {base = base, id = id, key = key, product = product, name = name, quality = quality, icon = icon, bound = ns.bound(id), day = day}
     if not data.bound then
         data.e, data.series, data.tsm = nt.price(key), nt.series(key), nt.tsm(id, key)
         data.ware = dash.watched_ware(key)

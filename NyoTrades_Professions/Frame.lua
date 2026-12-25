@@ -3,8 +3,9 @@
 --   head    the profession's name, its skill bar ("81/150", a bonus green: "15 (+25)/75") in the game's
 --           own fill, animated where the client can (List.lua, ns.bar_art; Detail.lua; a calm blue
 --           without it), the profession's chat link (Extras.lua), Classic (the game's window), close
---   left    the recipes, by the game's categories under heads that fold, the favourites first, those not
---           learned grey in a group at the end, with the skill they need (Groups.lua, Trainer.lua), a search box over them and our filters under them (Extras.lua); per row a star,
+--   left    the learned recipes, by the game's categories under heads that fold, the favourites first; a
+--           button under them puts those not learned in their place, with the skill they need (Groups.lua,
+--           Trainer.lua); a search box over them and our filters under them (Extras.lua); per row a star,
 --           the name in the game's difficulty color (the skill points a making gives where more than
 --           one), how often the bags make it (more with the bank grey: "1 +4 bank", as NyoTrades'
 --           Professions tab), NyoTrades' profit (Crafts.lua; where materials are held, what making
@@ -71,17 +72,6 @@ local BAR_WIDTH, BAR_HEIGHT = 240, 16
 local BLUE = {.25, .5, .85}
 local function head_y()
     return -(TOP - 4) / 2 - 1
-end
-
--- the recipe's name in the color the game gives its difficulty (NyoTrades' Professions tab's colors)
-local function difficulty_color(difficulty)
-    local colors = dash.DIFFICULTY_COLOR or {}
-    return colors[difficulty] or colors[3] or ''
-end
-
--- (grey for one not learned: its difficulty says nothing yet)
-local function name_color(recipe)
-    return recipe.learned and difficulty_color(recipe.difficulty) or GRAY
 end
 
 -- "81/150", "15 (+25)/75"
@@ -523,8 +513,7 @@ end
 
 function draw_list(frame, list)
     state.first_row = max(0, min(state.first_row, #list - ROWS))
-    -- (a recipe under a category's head stands in from it; a list without heads does not, but for those
-    -- not learned, which always have theirs)
+    -- (a recipe under a head stands in from it; a list without heads does not)
     local indent = list[1] and list[1].head and '   ' or ''
     for i, row in ipairs(frame.rows) do
         local entry = list[state.first_row + i]
@@ -540,7 +529,7 @@ function draw_list(frame, list)
             row:Show()
         else
             local recipe = entry.recipe
-            row.name:SetText((recipe.learned and indent or '   ') .. name_color(recipe) .. recipe.name .. ns.ups_text(recipe) .. '|r')
+            row.name:SetText(indent .. ns.name_color(recipe, entry.learn) .. recipe.name .. ns.ups_text(recipe) .. '|r')
             row.can:SetText(recipe.learned and ns.can_text(entry.can, entry.all) or ns.learn_cell(entry.learn))
             -- (a profit grey where nothing shows the product sells well: on paper only; Advice.lua says
             -- why. A loss stays red)
@@ -564,7 +553,7 @@ local function draw_recipe(frame, recipe)
     if recipe then
         local icon = materials.item and select(4, nt.item_info(tostring(materials.item))) or nil
         side.icon:SetTexture(icon or recipe.icon or QUESTION_MARK)
-        side.title:SetText(name_color(recipe) .. recipe.name .. '|r')
+        side.title:SetText(ns.title_color(recipe) .. recipe.name .. '|r')
     end
     ns.hover_item(side.product, materials.item)
     ns.hover_item(side.title_hover, materials.item)
@@ -649,8 +638,10 @@ function ns.draw()
     drawn_bank = nt.bank_version and nt.bank_version()
     -- (the page the game's window stands for now: the profession's columns, or the overview in their place)
     local page = ns.page()
-    -- (another page: our dialog (a question about the page left) and the secure spell button go)
+    -- (another page, or the window opened: our dialog (a question about the page left) and the secure spell
+    -- button go, the list is the learned recipes' again)
     if page ~= frame.page then
+        ns.view_reset()
         ns.dialog_close()
         ns.spell_button_hide()
     end
@@ -670,9 +661,12 @@ function ns.draw()
     end
     draw_head(frame)
     ns.draw_filters(frame)
-    local list, known = ns.list(state.search)
-    -- (the recipe chosen stays chosen while the profession has it, the search aside; else the first)
-    if not known[state.selected] then
+    local list, known, any = ns.list(state.search)
+    -- (how often the bags make it: a heading over the learned ones' cells alone)
+    frame.can_head:SetShown(not state.unlearned)
+    -- (the recipe chosen stays chosen while the profession has it in the list shown, learned or not, the
+    -- search aside; else the first)
+    if not ns.in_view(known[state.selected]) then
         state.selected, state.amount = nil, 1
         for _, entry in ipairs(list) do
             if entry.recipe then
@@ -688,8 +682,7 @@ function ns.draw()
     -- (kept for a scroll step, which draws the rows alone)
     frame.list = list
     draw_list(frame, list)
-    local any = next(known) ~= nil
-    frame.empty:SetText(not any and L.LIST_EMPTY or #list == 0 and (ns.filters_on() and L.LIST_NONE_FILTERED or L.LIST_NONE_FOUND) or '')
+    frame.empty:SetText(not any and (state.unlearned and L.U_NONE or L.LIST_EMPTY) or #list == 0 and (ns.filters_on() and L.LIST_NONE_FILTERED or L.LIST_NONE_FOUND) or '')
     frame.empty:SetShown(#list == 0)
     -- (nothing left by the search and filters: a button clears them; Extras.lua)
     frame.reset:SetShown(any and #list == 0)

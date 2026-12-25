@@ -97,6 +97,8 @@ local function keep_for(line)
         kept_line, categories = line, {}
         kept_turn = kept_turn + 1
         state.expansion = nil
+        -- (another profession begins with its learned recipes: Groups.lua)
+        ns.view_reset()
     end
 end
 function ns.profession_kept()
@@ -210,8 +212,9 @@ end
 -- The recipes of the expansion shown, learned or not: {id, name, difficulty (0 optimal .. 3 trivial),
 -- category, icon, favorite, learned, skill (it can still raise the skill), ups, qualities (it makes
 -- qualities: supportsQualities), gathering (a gathering entry: a herb, an ore; Retail\Gather.lua),
--- enchanting, salvage, recraft (the game's flags)}, and by their IDs. Read once till the list changes or
--- its signature moves (above).
+-- enchanting, salvage, recraft (the game's flags), rated (the game said a difficulty: without one it is 3
+-- here), can_up (the game's canSkillUp)}, and by their IDs; of one not learned whether it would give skill
+-- (.would: Groups.lua, ns.rate_unlearned). Read once till the list changes or its signature moves (above).
 function ns.recipes()
     local ok, ids
     if read and touched then
@@ -254,11 +257,12 @@ function ns.recipes()
             out[#out + 1] = {id = id, name = info.name, difficulty = difficulty, category = category(info.categoryID), icon = info.icon,
                 favorite = learned and info.favorite == true, learned = learned, skill = learned and info.canSkillUp == true and difficulty < 3,
                 ups = type(info.numSkillUps) == 'number' and info.numSkillUps or 1, qualities = info.supportsQualities == true,
-                gathering = info.isGatheringRecipe == true,
+                gathering = info.isGatheringRecipe == true, rated = type(info.relativeDifficulty) == 'number', can_up = info.canSkillUp == true,
                 enchanting = info.isEnchantingRecipe == true, salvage = info.isSalvageRecipe == true, recraft = info.isRecraft == true}
             by_id[id] = out[#out]
         end
     end
+    ns.rate_unlearned(out)
     out.by_id = by_id
     read = out
     return out, by_id

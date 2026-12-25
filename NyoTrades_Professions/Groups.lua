@@ -5,9 +5,13 @@
 --   groups      a recipe's category (List.lua, GetCategoryInfo) in the game's order of them (uiOrder, then
 --               the name; Blizzard_Professions.lua, SortRootData), a recipe without one under "Other"
 --               last; inside a group by name, as before. A profession of one category shows no heads.
---   not learned a group of their own at the end, whatever their category, its head with their count and how
---               many can be learned now: those first, then by the skill needed (Trainer.lua), then those
---               nothing is known of, by name. Neither makeable nor giving skill: hidden by those filters
+--   not learned not in this list: a list of their own in its place (state.unlearned; the button under the
+--               list: ns.view_toggle), whatever their category, under one head that does not fold, with their
+--               count and how many can be learned now: those first, then by the skill needed (Trainer.lua),
+--               then those nothing is known of, by name. The search holds there too, the slot is a choice of
+--               its own there, the other two filters do not hold and keep their state for the learned ones.
+--               Never saved: the window opened
+--               anew or another profession, and the learned ones stand there (ns.view_reset)
 --   favourites  a group of their own at the top while there are any (the game's "Favourites", which it
 --               leaves out while searching: so here too, the matches stand once, under their category)
 --   folds       a click on a group's head folds or unfolds it, remembered per profession skill line and
@@ -21,10 +25,10 @@ local _, ns = ...
 local L = ns.L
 local state = ns.state
 
-local ipairs, type, tostring, pcall, sort, concat = ipairs, type, tostring, pcall, sort, table.concat
+local ipairs, type, tostring, pcall, sort, concat, insert = ipairs, type, tostring, pcall, sort, table.concat, table.insert
 local strlower, strfind, format = strlower, strfind, string.format
 
-local FAVOURITES, OTHER, UNLEARNED = 'fav', 'other', 'unlearned'
+local FAVOURITES, OTHER = 'fav', 'other'
 
 -- a change of folds or favourites (the list is worked out again)
 local changes = 0
@@ -76,12 +80,50 @@ function ns.favourite_toggle(recipe)
     return true
 end
 
--- whether any of our filters is set; all of them off
+-- whether any of our filters that hold in the list shown is set; all of those off
 function ns.filters_on()
-    return state.makeable == true or state.skill == true or state.slot ~= nil
+    return not state.unlearned and (state.makeable == true or state.skill == true) or state.slot ~= nil
 end
 function ns.filters_reset()
-    state.makeable, state.skill, state.slot = nil, nil, nil
+    state.slot = nil
+    if not state.unlearned then
+        state.makeable, state.skill = nil, nil
+    end
+end
+
+-- In the player's click: the list of those not learned in the place of the learned ones', or back. Nothing
+-- chosen then (Frame.lua takes the first row's), the list at its top; each list has a slot chosen of its
+-- own, the other's kept meanwhile (state.other_slot)
+function ns.view_toggle()
+    state.unlearned = not state.unlearned or nil
+    state.selected, state.amount, state.first_row = nil, 1, 0
+    state.slot, state.other_slot = state.other_slot, state.slot
+end
+-- the learned ones' list again, no slot chosen in either (the window opened, another profession)
+function ns.view_reset()
+    if state.unlearned then
+        ns.view_toggle()
+    end
+    state.slot, state.other_slot = nil, nil
+end
+-- whether a recipe is of the list shown (its learned ones or the others; the search and filters aside)
+function ns.in_view(recipe)
+    return recipe ~= nil and recipe.learned ~= (state.unlearned == true)
+end
+
+-- What the game's difficulties of recipes not learned are worth, over all of them as read (List.lua,
+-- Retail\List.lua): .told on each recipe only where it says one below 3 (trivial) for at least one of them;
+-- 3 or nothing for every one says nothing. And each one's .would: it would still raise the skill, by the
+-- game's own word alone.
+function ns.rate_unlearned(recipes)
+    local told = false
+    for _, recipe in ipairs(recipes) do
+        told = told or not recipe.learned and recipe.rated and recipe.difficulty < 3
+    end
+    for _, recipe in ipairs(recipes) do
+        recipe.told = told
+        recipe.would = told and not recipe.learned and recipe.rated and recipe.can_up and recipe.difficulty < 3
+    end
 end
 
 -- An equip location's name as the game says it (its global of that name, INVTYPE_HEAD "Head"), nil for
@@ -122,7 +164,7 @@ local function slots(recipes)
     local info = instant()
     local seen = {}
     for _, recipe in ipairs(info and recipes or {}) do
-        -- (one not learned offers no slot and is not asked for here: unlearned_slot)
+        -- (one not learned offers no slot and is not asked for here: unlearned_choices)
         local name = recipe.learned and slot_of[recipe.id]
         if name == nil then
             local materials = ns.materials(recipe.id)
@@ -143,33 +185,59 @@ local function slots(recipes)
     return slot_of
 end
 
--- The slot of what a recipe not learned makes, asked only while the slot filter is on, once a recipe till
--- another profession is open, whatever the game answered. Kept apart from slot_of: no answer is none for
--- this alone, and one learned later is asked as any learned one
-local asked_turn, asked_slot = nil, {}
-local function unlearned_slot(recipe)
-    if asked_turn ~= ns.profession_kept() then
-        asked_turn, asked_slot = ns.profession_kept(), {}
+-- The slots of what the recipes not learned make: by recipe ID (asked_slot; false for none), asked of the
+-- game once a recipe till another profession is open, and those there are, sorted by name (offered). Gathered
+-- as the recipes are read again, and in a click on the slot choice (ask) while the game has not said what
+-- some of them need and make (offered_pending): no answer of those is kept, they are asked again. Kept apart
+-- from slot_of: one learned later is asked as any learned one
+local asked_slot, offered, offered_read, offered_turn, offered_pending = {}, {}, nil, nil, false
+local function unlearned_choices(recipes, ask)
+    if offered_read ~= recipes or ask and offered_pending then
+        if offered_turn ~= ns.profession_kept() then
+            asked_slot = {}
+        end
+        offered, offered_read, offered_turn, offered_pending = {}, recipes, ns.profession_kept(), false
+        local info, seen = instant(), {}
+        for _, recipe in ipairs(recipes) do
+            local name = not recipe.learned and asked_slot[recipe.id]
+            if name == nil then
+                local materials = ns.materials(recipe.id)
+                name = slot_made(info, materials) or false
+                if materials.unknown then
+                    offered_pending = true
+                else
+                    asked_slot[recipe.id] = name
+                end
+            end
+            if name and not seen[name] then
+                seen[name] = true
+                offered[#offered + 1] = name
+            end
+        end
+        sort(offered)
     end
-    local name = asked_slot[recipe.id]
-    if name == nil then
-        name = slot_made(instant(), ns.materials(recipe.id)) or false
-        asked_slot[recipe.id] = name
-    end
-    return name
+    return offered
 end
 
--- the slot names to choose from in the open profession (empty: no choice to offer)
-function ns.slot_choices()
-    slots((ns.recipes()))
-    return choices
+-- The slot names to choose from in the list shown (empty: no choice to offer), and whether they are known:
+-- those of the recipes not learned are asked of the game only once the player clicks the slot choice over
+-- their list (ask), and are not all known while it still owes an answer
+function ns.slot_choices(ask)
+    local recipes = ns.recipes()
+    if not state.unlearned then
+        slots(recipes)
+        return choices, true
+    elseif ask or offered_turn == ns.profession_kept() then
+        return unlearned_choices(recipes, ask), not offered_pending
+    end
+    return {}, false
 end
 
 -- In the player's click on the slot choice: the next slot (after the last, all again), or all at once
 -- (back)
 function ns.slot_step(back)
-    local list = ns.slot_choices()
-    if back or #list == 0 then
+    local list = back and {} or ns.slot_choices(true)
+    if #list == 0 then
         state.slot = nil
         return
     end
@@ -182,10 +250,13 @@ function ns.slot_step(back)
     state.slot = next_one
 end
 
--- (whether a row passes the search and the filters)
+-- (whether a row passes the search and the filters: a learned one, one not learned)
+local function found(recipe, find)
+    return not find or strfind(strlower(recipe.name), find, 1, true) ~= nil
+end
 local function passes(entry, find, worn)
     local recipe = entry.recipe
-    if find and not strfind(strlower(recipe.name), find, 1, true) then
+    if not found(recipe, find) then
         return false
     end
     -- (one whose materials the game has not given yet stays: whether it can be made is not known)
@@ -195,10 +266,10 @@ local function passes(entry, find, worn)
     if state.skill and not recipe.skill then
         return false
     end
-    if not state.slot then
-        return true
-    end
-    return (recipe.learned and worn[recipe.id] or not recipe.learned and unlearned_slot(recipe)) == state.slot
+    return not state.slot or worn[recipe.id] == state.slot
+end
+local function passes_unlearned(recipe, find)
+    return found(recipe, find) and (not state.slot or asked_slot[recipe.id] == state.slot)
 end
 
 local function by_name(a, b)
@@ -225,19 +296,15 @@ local function by_order(a, b)
     return a.name < b.name
 end
 
--- the rows passing, by group: groups in the order met, how many categories the profession has, the
--- favourites, those not learned
+-- the learned rows passing, by group: groups in the order met, how many categories the profession has, the
+-- favourites
 local function gather(entries, find, worn)
-    local groups, by_key, counted, categories, favourites, unlearned = {}, {}, {}, 0, {}, {}
+    local groups, by_key, counted, categories, favourites = {}, {}, {}, 0, {}
     for _, entry in ipairs(entries) do
         local recipe = entry.recipe
         local category = recipe.category
         local key = category and tostring(category.id) or OTHER
-        if not recipe.learned then
-            if passes(entry, find, worn) then
-                unlearned[#unlearned + 1] = entry
-            end
-        elseif not counted[key] then
+        if recipe.learned and not counted[key] then
             counted[key], categories = true, categories + 1
         end
         if recipe.learned and passes(entry, find, worn) then
@@ -252,14 +319,14 @@ local function gather(entries, find, worn)
             end
         end
     end
-    return groups, categories, favourites, unlearned
+    return groups, categories, favourites
 end
 
 -- (a group put in the list: its head, {head, key, folded, count}, and its rows unless folded)
-local function put(out, kept, key, name, entries, order)
+local function put(out, kept, key, name, entries)
     local folded = kept ~= nil and kept[key] == true
     out[#out + 1] = {head = name, key = key, folded = folded, count = #entries}
-    sort(entries, order or by_name)
+    sort(entries, by_name)
     if not folded then
         for _, entry in ipairs(entries) do
             out[#out + 1] = entry
@@ -267,22 +334,27 @@ local function put(out, kept, key, name, entries, order)
     end
 end
 
--- The list as drawn: heads {head = a group's name, key, folded, count} and rows {recipe = …, can, all,
--- profit, learn (what a trainer says of one not learned: Trainer.lua)} in order. search: words a recipe's name has (not minding case), '' for all. Second value:
--- every recipe of the open profession by its ID, search and filters aside.
-local shown, shown_of = nil, nil
-function ns.list(search)
-    local entries = ns.rows()
-    local recipes, known = ns.recipes()
-    search = search or ''
-    local line = ns.open_line()
-    local of = concat({tostring(entries), search, tostring(state.makeable), tostring(state.skill), tostring(state.slot), changes, tostring(line), ns.trainer_stamp()}, '\1')
-    if shown and shown_of == of then
-        return shown, known
+-- the list of those not learned: their head (without a key: it does not fold) and their rows; empty where
+-- none passes
+local function unlearned_list(entries, find)
+    local out, now, learn = {}, 0, ns.learn_finder()
+    for _, entry in ipairs(entries) do
+        if not entry.recipe.learned and passes_unlearned(entry.recipe, find) then
+            entry.learn = learn(entry.recipe)
+            now = now + (entry.learn and entry.learn.now and 1 or 0)
+            out[#out + 1] = entry
+        end
     end
-    local find = search ~= '' and strlower(search) or nil
-    local worn = state.slot and slots(recipes) or slot_of
-    local groups, categories, favourites, unlearned = gather(entries, find, worn)
+    if #out > 0 then
+        sort(out, by_learning)
+        insert(out, 1, {head = now > 0 and format(L.U_HEAD_NOW, #out, now) or format(L.U_HEAD, #out), count = #out})
+    end
+    return out
+end
+
+-- the list of the learned ones: the favourites, then a head a category with its rows
+local function learned_list(entries, find, worn)
+    local groups, categories, favourites = gather(entries, find, worn)
     local out = {}
     local named = false
     for _, entry in ipairs(entries) do
@@ -306,14 +378,37 @@ function ns.list(search)
         end
         sort(out, by_name)
     end
-    if #unlearned > 0 then
-        local learn, now = ns.trainer_finder(), 0
-        for _, entry in ipairs(unlearned) do
-            entry.learn = learn(entry.recipe)
-            now = now + (entry.learn and entry.learn.now and 1 or 0)
-        end
-        put(out, kept, UNLEARNED, now > 0 and format(L.U_HEAD_NOW, #unlearned, now) or format(L.U_HEAD, #unlearned), unlearned, by_learning)
+    return out
+end
+
+-- The list as drawn, of the learned recipes or (state.unlearned) of the others: heads {head = a group's
+-- name, key, folded, count} and rows {recipe = …, can, all, profit, learn (what a trainer, else the
+-- game's tables, say of learning one not learned: Trainer.lua, ns.learn_finder)} in order. search: words a
+-- recipe's name has (not minding case), '' for all. Second value: every recipe of the open profession by
+-- its ID, learned or not, search and filters aside; third: whether the profession has any recipe of the
+-- list shown, search and filters aside.
+local shown, shown_of, shown_any = nil, nil, false
+function ns.list(search)
+    -- (the rows first: another profession than before puts the view back, List.lua)
+    local entries = ns.rows()
+    local recipes, known = ns.recipes()
+    search = search or ''
+    local line = ns.open_line()
+    local of = concat({tostring(entries), search, tostring(state.makeable), tostring(state.skill), tostring(state.slot), changes, tostring(line), ns.trainer_stamp(),
+        tostring(state.unlearned)}, '\1')
+    if shown and shown_of == of then
+        return shown, known, shown_any
+    end
+    local find = search ~= '' and strlower(search) or nil
+    -- (all of them, those the search leaves out too: one of those may stay chosen)
+    if state.unlearned then
+        ns.shade_unlearned(recipes)
+    end
+    local out = state.unlearned and unlearned_list(entries, find) or learned_list(entries, find, state.slot and slots(recipes) or slot_of)
+    shown_any = false
+    for _, recipe in ipairs(recipes) do
+        shown_any = shown_any or ns.in_view(recipe)
     end
     shown, shown_of = out, of
-    return out, known
+    return out, known, shown_any
 end

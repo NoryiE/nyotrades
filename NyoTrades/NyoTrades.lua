@@ -2,7 +2,7 @@
 -- an addon is handed), its texts, its chat line, and what runs at login.
 local ADDON, ns = ...
 
-ns.VERSION = '0.6.2'
+ns.VERSION = '0.6.3'
 
 -- The texts, by key: Locales/enUS.lua has every one, another language's file replaces those it has, so a
 -- text it lacks shows in English. A key no file has shows as itself, which is how a missing one is found.

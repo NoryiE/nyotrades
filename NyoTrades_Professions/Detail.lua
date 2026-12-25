@@ -162,15 +162,16 @@ function ns.build_detail(side)
     ns.item_hover(product, 'head')
     side.product = product
     build_track(side)
-    for _, name in ipairs({'description', 'tools', 'cooldown', 'source', 'trainer'}) do
+    for _, name in ipairs({'description', 'tools', 'cooldown'}) do
         local line = text(side, 'GameFontHighlightSmall')
-        local wraps = name ~= 'tools' and name ~= 'cooldown'
+        local wraps = name == 'description'
         line:SetWordWrap(wraps)
         if wraps then
             line:SetMaxLines(DESCRIPTION_LINES)
         end
         side[name] = line
     end
+    ns.build_source(side, DESCRIPTION_LINES)
 end
 
 -- once a minute while a cooldown is shown: drawn anew (nothing while the window is hidden)
@@ -208,9 +209,9 @@ function ns.draw_detail(side, recipe, materials)
     local y = place(side, side.description, id and not materials.item and description(id) or nil, LINES_TOP)
     y = place(side, side.tools, id and tools_text(id) or nil, y)
     y = place(side, side.cooldown, left and RED .. format(L.COOLDOWN, ns.time_words(left)) .. '|r' or nil, y)
-    local source = ns.source_words(recipe)
-    y = place(side, side.source, source[1], y)
-    y = place(side, side.trainer, source[2], y)
+    ns.draw_source(side, recipe, function(line, words)
+        y = place(side, line, words, y)
+    end)
     if left and not ticking then
         ticking = true
         C_Timer.After(60, tick)

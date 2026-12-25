@@ -167,6 +167,8 @@ local function keep_for(line)
     if line ~= kept_line then
         kept_line, materials_of, categories, asked_at = line, {}, {}, {}
         kept_turn = kept_turn + 1
+        -- (another profession begins with its learned recipes: Groups.lua)
+        ns.view_reset()
     end
 end
 -- which profession what is kept by recipe ID belongs to: a number that changes as another is open
@@ -288,8 +290,10 @@ end
 
 -- The open profession's recipes: {id, name, difficulty (0 optimal .. 3 trivial), category ({id,
 -- name, order} or nil), icon, favorite, skill (it can still raise the skill: the game's canSkillUp, and
--- not grey), ups (the skill points one making gives), learned}, and by their IDs. One not learned is no
--- favourite, gives no skill and has no category (Groups.lua puts them in one group). Of the profession shown alone, as the game's list keeps them
+-- not grey), ups (the skill points one making gives), learned, rated (the game said a difficulty: without
+-- one it is 3 here), can_up (the game's canSkillUp is true)}, and by their IDs. One not learned is no
+-- favourite, gives no skill (whether it would: .would, Groups.lua, ns.rate_unlearned) and has no category
+-- (Groups.lua lists them by themselves). Of the profession shown alone, as the game's list keeps them
 -- (IsRecipeInSkillLine with the profession's ID), where the client has that and it leaves any. Read once
 -- till the list changes (above); a favourite set from our window is changed here too (Groups.lua).
 function ns.recipes()
@@ -320,10 +324,12 @@ function ns.recipes()
             out[#out + 1] = {id = id, name = info.name, difficulty = difficulty, category = learned and category(info.categoryID) or nil, icon = info.icon,
                 favorite = learned and (info.favorite == true or info.favorite == nil and call('IsRecipeFavorite', id) == true), learned = learned,
                 skill = learned and info.canSkillUp ~= false and difficulty < 3,
-                ups = type(info.numSkillUps) == 'number' and info.numSkillUps or 1}
+                ups = type(info.numSkillUps) == 'number' and info.numSkillUps or 1,
+                rated = type(info.relativeDifficulty) == 'number', can_up = info.canSkillUp == true}
             by_id[id] = out[#out]
         end
     end
+    ns.rate_unlearned(out)
     out.by_id = by_id
     read = out
     return out, by_id

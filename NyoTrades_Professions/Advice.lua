@@ -13,7 +13,8 @@
 --                  shows it (Market.lua: its words handed to craft_notes, which leaves out what they say). A
 --                  material's name is said once; after it, "the material".
 --   the figures    "One making" and "Sales"; where the column has no room for all, rows go from the
---                  least important up (RANK below), never a sentence
+--                  least important up (RANK below), never one sentence of several; where the sentences
+--                  would end below the column's room, none of them nor of the figures is shown
 -- All of it from NyoTrades' row of the recipe as List.lua's rows hold it (one working out of the
 -- prices), with the counts this drawing reads, as the material lines beside it: never an older count.
 -- The material lines' cost (what the making's units cost, "~" before a vendor's guess; "each" after the
@@ -282,12 +283,18 @@ function ns.draw_advice(side, recipe, top, bottom, count, told)
     side.verdict:SetShown(kind ~= nil)
     side.title:SetPoint('RIGHT', side, 'RIGHT', kind and -(WORD_WIDTH + 6) or 0, 0)
     local words = concat(said or {}, ' ')
-    side.said = words
     side.words:SetText(words)
     side.words:ClearAllPoints()
     side.words:SetPoint('TOPLEFT', side, 'TOPLEFT', 2, -top)
+    local height = words ~= '' and words_height(side.words, words, side.advice_width - 4) or 0
+    local y = top + (height > 0 and height + GAP or 0)
+    -- (no room for them under a long source and many materials: not shown, nor the figures under them)
+    if top + height > bottom then
+        words = ''
+        side.words:SetText(words)
+    end
+    side.said = words
     side.words:SetShown(words ~= '')
-    local y = top + (words ~= '' and words_height(side.words, words, side.advice_width - 4) + GAP or 0)
     figures = figures or {}
     local keep = ns.advice_fit(figures, floor((bottom - y) / FIGURE_HEIGHT))
     local at, group = 0, nil

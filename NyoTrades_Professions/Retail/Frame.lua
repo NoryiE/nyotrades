@@ -6,9 +6,9 @@
 --           "Specializations & orders" (the game's window for this visit: its own tabs for them),
 --           the profession's chat link (Extras.lua), Classic (the game's window), close; the player's
 --           professions as tabs outside the right edge (a click opens one: OpenTradeSkill)
---   left    the recipes and gathering entries of the expansion by the game's categories, favourites
---           first, groups that fold, a search over them (Groups.lua, Extras.lua); those not learned grey in a
---           group at the end, with the skill they need (Trainer.lua)
+--   left    the learned recipes and gathering entries of the expansion by the game's categories, favourites
+--           first, groups that fold, a search over them (Groups.lua, Extras.lua); a button under them puts
+--           those not learned in their place, with the skill they need (Trainer.lua)
 --   middle  a recipe chosen: its materials, then a line per tier of them (Retail\Worth.lua): the tier, the
 --           cost, the quality the game predicts, the proceeds, the profit. A gathering entry chosen: its
 --           skill against its difficulty, whether it still gives skill, the game's gathering figures, then
@@ -55,7 +55,7 @@ local ROWS = floor((HEIGHT - LIST_TOP - 8 - FOOTER) / ROW_HEIGHT)
 local MATERIALS, LINE, TIERS = 8, 20, 5
 local CELLS = {66, 72, 50, 90, 90}
 local BAR_WIDTH, BAR_HEIGHT, TAB, TAB_GAP = 200, 16, 36, 4
--- the list's cell of what one not learned needs; its source's lines at most
+-- the list's cell of what one not learned needs; the rows a line of its source has at most
 local LEARN_WIDTH, SOURCE_LINES = 72, 12
 local BLUE = {.25, .5, .85}
 local COLOR = {pays = GREEN, unsold = ORANGE, sell_mats = ORANGE, skill = ORANGE, loses = RED, noprice = GRAY}
@@ -354,6 +354,7 @@ local function build_list(frame)
     end
     frame.empty = text(frame.body, 'GameFontDisable')
     frame.empty:SetPoint('TOPLEFT', PAD + 6, -(LIST_TOP + 6))
+    ns.build_view_button(frame, guarded)
     frame:EnableMouseWheel(true)
     frame:SetScript('OnMouseWheel', guarded(function(_, delta)
         state.first_row = state.first_row - delta * 3
@@ -450,10 +451,10 @@ local function build_advice(frame)
     side.words:SetWidth(ADVICE_WIDTH - 8)
     side.words:SetWordWrap(true)
     -- (under the sentences, at the top without any: draw_source)
-    side.source = text(side, 'GameFontHighlightSmall')
-    side.source:SetWidth(ADVICE_WIDTH - 8)
-    side.source:SetWordWrap(true)
-    side.source:SetMaxLines(SOURCE_LINES)
+    ns.build_source(side, SOURCE_LINES)
+    for _, line in ipairs(side.source) do
+        line.words:SetWidth(ADVICE_WIDTH - 8)
+    end
     side.pool_label = text(side, 'GameFontDisableSmall')
     side.pool_label:SetPoint('BOTTOMLEFT', 2, 6)
     side.pool = text(side, 'GameFontHighlightSmall', 'RIGHT')
@@ -615,6 +616,8 @@ local function build_all()
         end
         -- (shown anew: an entry whose answer the game still owes gets its tries again)
         ns.retry_reset()
+        -- (and the learned recipes' list)
+        ns.view_reset()
         ns.list_changed()
         ns.draw()
     end))
@@ -669,7 +672,6 @@ end
 function draw_list(frame, list)
     state.first_row = max(0, min(state.first_row, #list - ROWS))
     local indent = list[1] and list[1].head and '   ' or ''
-    local colors = dash.DIFFICULTY_COLOR or {}
     for i, row in ipairs(frame.rows) do
         local entry = list[state.first_row + i]
         row.recipe = entry and entry.recipe and entry.recipe.id or nil
@@ -685,8 +687,7 @@ function draw_list(frame, list)
             row:Show()
         else
             local recipe = entry.recipe
-            local color = recipe.learned and (colors[recipe.difficulty] or colors[3] or '') or GRAY
-            row.name:SetText((recipe.learned and indent or '   ') .. color .. recipe.name .. ns.ups_text(recipe) .. '|r')
+            row.name:SetText(indent .. ns.name_color(recipe, entry.learn) .. recipe.name .. ns.ups_text(recipe) .. '|r')
             row.chosen:SetShown(recipe.id == state.selected)
             row:Show()
         end
@@ -823,7 +824,10 @@ local function draw_gathering(frame, recipe)
     if op and op.skill and op.difficulty then
         lines[#lines + 1] = {false, format(L.R_G_SKILL_LINE, op.skill + (op.bonus or 0), op.difficulty)}
     end
-    lines[#lines + 1] = {false, recipe.skill and (recipe.ups > 1 and format(L.R_G_GIVES_UPS, recipe.ups) or L.R_G_GIVES) or GRAY .. L.R_G_GIVES_NOT .. '|r'}
+    -- (of one not learned neither: "no more" would be wrong beside the color of its name)
+    if recipe.learned then
+        lines[#lines + 1] = {false, recipe.skill and (recipe.ups > 1 and format(L.R_G_GIVES_UPS, recipe.ups) or L.R_G_GIVES) or GRAY .. L.R_G_GIVES_NOT .. '|r'}
+    end
     for _, stat in ipairs(op and op.stats or {}) do
         lines[#lines + 1] = {false, stat.name .. ': ' .. tostring(stat.value or '') .. (stat.percent and format(' (%.1f%%)', stat.percent) or '')}
     end
@@ -848,15 +852,21 @@ end
 
 -- where one not learned comes from, under the sentences drawn (Trainer.lua, ns.source_words)
 local function draw_source(advice, recipe)
-    local words = concat(ns.source_words(recipe), '\n')
-    advice.source:SetText(words)
-    advice.source:ClearAllPoints()
-    if advice.words:IsShown() then
-        advice.source:SetPoint('TOPLEFT', advice.words, 'BOTTOMLEFT', 0, -12)
-    else
-        advice.source:SetPoint('TOPLEFT', advice, 'TOPLEFT', 2, -30)
-    end
-    advice.source:SetShown(words ~= '')
+    local above, gap = advice.words:IsShown() and advice.words or nil, -12
+    ns.draw_source(advice, recipe, function(line, words)
+        line:SetText(words or '')
+        line:SetShown(words ~= nil)
+        if not words then
+            return
+        end
+        line:ClearAllPoints()
+        if above then
+            line:SetPoint('TOPLEFT', above, 'BOTTOMLEFT', 0, gap)
+        else
+            line:SetPoint('TOPLEFT', advice, 'TOPLEFT', 2, -30)
+        end
+        above, gap = line, -4
+    end)
 end
 
 local function draw_recipe(frame, recipe)
@@ -874,14 +884,14 @@ local function draw_recipe(frame, recipe)
         advice.words:Hide()
         advice.pool_label:Hide()
         advice.pool:Hide()
-        advice.source:Hide()
+        draw_source(advice, nil)
         return
     end
     local s = not recipe.gathering and ns.schematic(recipe.id) or nil
     local item = s and s.item
     local icon = item and select(4, nt.item_info(tostring(item))) or nil
     side.icon:SetTexture(icon or recipe.icon or QUESTION_MARK)
-    side.title:SetText((recipe.learned and ((dash.DIFFICULTY_COLOR or {})[recipe.difficulty] or '') or GRAY) .. recipe.name .. '|r')
+    side.title:SetText(ns.title_color(recipe) .. recipe.name .. '|r')
     -- (a gathering entry is a place, no item: none)
     ns.hover_item(side.icon_hover, item)
     ns.hover_item(side.title_hover, item)
@@ -904,8 +914,10 @@ local function draw_all()
     frame.page = 'profession'
     draw_head(frame)
     draw_tabs(frame)
-    local list, known = ns.list(state.search)
-    if not known[state.selected] then
+    local list, known, any = ns.list(state.search)
+    ns.draw_view_button(frame)
+    -- (one of the list shown stays chosen, the search aside; else the first)
+    if not ns.in_view(known[state.selected]) then
         state.selected, state.amount = nil, 1
         for _, entry in ipairs(list) do
             if entry.recipe then
@@ -916,8 +928,7 @@ local function draw_all()
     end
     frame.list = list
     draw_list(frame, list)
-    local any = next(known) ~= nil
-    frame.empty:SetText(not any and L.LIST_EMPTY or #list == 0 and L.LIST_NONE_FOUND or '')
+    frame.empty:SetText(not any and (state.unlearned and L.U_NONE or L.LIST_EMPTY) or #list == 0 and L.LIST_NONE_FOUND or '')
     frame.empty:SetShown(#list == 0)
     draw_recipe(frame, known[state.selected])
 end

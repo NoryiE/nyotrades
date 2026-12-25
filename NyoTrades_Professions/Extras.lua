@@ -3,8 +3,11 @@
 --   a row     a star at its left (a favourite of the game's: a click sets or clears it, SetRecipeFavorite),
 --             the skill points a making gives after the name where more than one; a group's head a
 --             plus or minus at its right end, and a click on it folds or unfolds the group
---   the foot  under the list: "Makeable", "Gives skill" (on: gold), the slot choice (a click the next
---             slot, a right click all slots; shown where the profession makes things worn)
+--   the foot  under the list: "Makeable", "Gives skill" (on: gold; grey and without effect over the list
+--             of those not learned), the slot choice (a click the next slot, a right click all slots; shown
+--             where the profession makes things worn), and at its right end "Unlearned": a click swaps the
+--             list for the recipes not learned (gold then), another swaps it back (Retail's foot: this alone)
+--   names     a recipe's name in its difficulty's color, learned or not (ns.name_color)
 --   empty     where the search and filters leave nothing, a button that clears them all
 --   links     shift-click on a row: the recipe's link into the chat box open (the recipe's own where the
 --             client has GetRecipeLink, else what it makes); the head's link button: the whole
@@ -18,7 +21,8 @@ local nt = ns.nt
 local L = ns.L
 local state = ns.state
 
-local type, pcall, ipairs, format, tostring, tonumber, select, min = type, pcall, ipairs, format, tostring, tonumber, select, math.min
+local type, pcall, ipairs, format, tostring, tonumber, select, min, floor = type, pcall, ipairs, format, tostring, tonumber, select, math.min, math.floor
+local gmatch, gsub, concat = string.gmatch, string.gsub, table.concat
 
 local look, dash = nt.window_look, nt.window_dash
 local text, fill = dash.text, dash.fill
@@ -29,7 +33,14 @@ local STAR_ATLAS, STAR_FILE = 'auctionhouse-icon-favorite', [[Interface\Targetin
 local PLUS, MINUS = [[Interface\Buttons\UI-PlusButton-Up]], [[Interface\Buttons\UI-MinusButton-Up]]
 -- the link button's icon (the game's own for linking a profession)
 local LINK_ICON = [[Interface\Buttons\UI-LinkProfession-Up]]
+-- the foot's buttons under the list (400 wide): where each starts, its width
 local FOOT_HEIGHT = 18
+local FOOT = {makeable = {0, 76}, skill = {82, 92}, slot = {180, 142}, view = {328, 72}}
+-- (a letter's width guessed, as NyoTrades' Professions tab does)
+local LETTER_WIDTH = 6
+local WHITE = '|cffffffff'
+-- the most lines a source has: the game's text, the trainer's, two items with their prices, "+2 more"
+local SOURCE_LINES = 7
 
 -- a function of the game's professions called under pcall; its first value, nil without it
 local function call(name, ...)
@@ -148,6 +159,29 @@ function ns.hover_item(frame, id)
     end
 end
 
+-- The lines of where a recipe not learned comes from (Trainer.lua, ns.source_words), built with the
+-- recipe's column (Detail.lua) or the judgement's (Retail\Frame.lua): side.source, each {words (its text),
+-- hover (over it: the item it names)}, at most rows rows of words each
+function ns.build_source(side, rows)
+    side.source = {}
+    for i = 1, SOURCE_LINES do
+        local words = text(side, 'GameFontHighlightSmall')
+        words:SetWordWrap(true)
+        words:SetMaxLines(rows)
+        side.source[i] = {words = words, hover = ns.item_cover(side, words, 'line', true)}
+    end
+end
+-- and drawn: place(words, said) puts a line's text where it belongs, under those before (said nil: no such
+-- line, hidden)
+function ns.draw_source(side, recipe, place)
+    local lines = ns.source_words(recipe)
+    for i, line in ipairs(side.source) do
+        local one = lines[i]
+        place(line.words, one and one.text)
+        ns.hover_item(line.hover, one and one.item)
+    end
+end
+
 -- whether shift is held (the player's click is a link then)
 function ns.shift_down()
     return IsShiftKeyDown ~= nil and IsShiftKeyDown() and true or false
@@ -239,14 +273,45 @@ function ns.draw_row_extras(row, entry)
     end
 end
 
--- the skill points a making gives, after the name where more than one (in the name's color)
+-- the skill points a making gives, or would give once learned, after the name where more than one (in the
+-- name's color, and from whichever source that is: ns.name_color)
 function ns.ups_text(recipe)
-    return recipe.skill and (recipe.ups or 1) > 1 and '  +' .. tostring(recipe.ups) or ''
+    local ups
+    if not recipe.learned and recipe.shade then
+        ups = recipe.shade_ups
+    elseif recipe.skill or recipe.would then
+        ups = recipe.ups
+    end
+    return (ups or 1) > 1 and '  +' .. tostring(ups) or ''
 end
 
--- a toggle of the foot: its words, a gold ground while on
-local function foot_button(frame, width, words)
-    local button = look.flat_button(frame.body, width, FOOT_HEIGHT, words)
+-- A recipe's name in the color of its difficulty (NyoTrades' Professions tab's colors). fact: what a trainer
+-- says of one not learned (Trainer.lua), nil without. One not learned has the color of the game's tables
+-- where those decide it (.shade: Trainer.lua, ns.shade_unlearned); else the game's difficulty counts only
+-- where its word means anything (.told: Groups.lua, ns.rate_unlearned), white where it gives none: grey
+-- would say "trivial". Where it tells nothing at all, white too, but orange where the trainer asks a higher
+-- skill than the character has. That is an inference, no word of the game's: a recipe is as a rule orange at
+-- the very skill it is learned at, so one still out of reach will be when it is learned.
+function ns.name_color(recipe, fact)
+    local colors = dash.DIFFICULTY_COLOR or {}
+    if recipe.learned then
+        return colors[recipe.difficulty] or colors[3] or ''
+    elseif recipe.shade then
+        return colors[recipe.shade] or WHITE
+    elseif recipe.told then
+        return recipe.rated and colors[recipe.difficulty] or WHITE
+    end
+    return fact and fact.above and colors[0] or WHITE
+end
+-- (the recipe's column: what a trainer says looked up)
+function ns.title_color(recipe)
+    return ns.name_color(recipe, not recipe.learned and ns.trainer_finder()(recipe) or nil)
+end
+
+-- a toggle of the foot (FOOT's key): its words, a gold ground while on
+local function foot_button(frame, key, words)
+    local button = look.flat_button(frame.body, FOOT[key][2], FOOT_HEIGHT, words)
+    button:SetPoint('BOTTOMLEFT', PAD + FOOT[key][1], 5)
     button.on = fill(button, 1, .82, 0, .22)
     button.on:SetAllPoints()
     button.on:Hide()
@@ -258,20 +323,56 @@ local function slot_tip(self)
     GameTooltip:Show()
 end
 
+-- The words on the slot button, never cut by it: "Slot: Head", the slot's name alone where that is too
+-- long, and its first letters with an ellipsis where even the name is (by LETTER_WIDTH; a letter may be
+-- several bytes)
+local function slot_words(name)
+    local most = floor(FOOT.slot[2] / LETTER_WIDTH)
+    for _, words in ipairs({format(L.SLOT, name), name}) do
+        local _, letters = gsub(words, '[^\128-\191]', '')
+        if letters <= most then
+            return words
+        end
+    end
+    local cut = {}
+    for letter in gmatch(name, '[^\128-\191][\128-\191]*') do
+        if #cut < most - 1 then
+            cut[#cut + 1] = letter
+        end
+    end
+    return (gsub(concat(cut), '%s+$', '')) .. '\226\128\166'
+end
+
+-- The button at the foot's right end: the recipes not learned in the list's place, and back (Groups.lua,
+-- ns.view_toggle). guard: what makes a handler a protected one (Retail\Frame.lua), nil for none
+function ns.build_view_button(frame, guard)
+    local button = foot_button(frame, 'view', L.U_BUTTON)
+    local function click()
+        ns.view_toggle()
+        ns.draw()
+    end
+    button:SetScript('OnClick', guard and guard(click) or click)
+    frame.view_button = button
+end
+function ns.draw_view_button(frame)
+    frame.view_button.on:SetShown(state.unlearned == true)
+end
+
 -- the filters in the foot under the list (Frame.lua, build_list)
 function ns.build_filters(frame)
     local filters = {}
-    for i, field in ipairs({'makeable', 'skill'}) do
-        local button = foot_button(frame, 110, field == 'makeable' and L.FILTER_MAKEABLE or L.FILTER_SKILL)
-        button:SetPoint('BOTTOMLEFT', PAD + (i - 1) * 116, 5)
+    for _, field in ipairs({'makeable', 'skill'}) do
+        local button = foot_button(frame, field, field == 'makeable' and L.FILTER_MAKEABLE or L.FILTER_SKILL)
         button:SetScript('OnClick', function()
-            state[field], state.first_row = not state[field] or nil, 0
-            ns.draw()
+            -- (off over those not learned: its state is kept for the learned ones)
+            if not state.unlearned then
+                state[field], state.first_row = not state[field] or nil, 0
+                ns.draw()
+            end
         end)
         filters[field] = button
     end
-    local slot = foot_button(frame, 160, L.SLOT_ALL)
-    slot:SetPoint('BOTTOMLEFT', PAD + 2 * 116, 5)
+    local slot = foot_button(frame, 'slot', L.SLOT_ALL)
     slot:RegisterForClicks('LeftButtonUp', 'RightButtonUp')
     slot:SetScript('OnClick', function(_, button)
         ns.slot_step(button == 'RightButton')
@@ -284,6 +385,7 @@ function ns.build_filters(frame)
     end)
     filters.slot = slot
     frame.filters = filters
+    ns.build_view_button(frame)
     -- where nothing is left: all cleared at once
     local reset = look.flat_button(frame.body, 140, 20, L.RESET_FILTERS)
     reset:SetPoint('TOPLEFT', frame.empty, 'BOTTOMLEFT', 0, -10)
@@ -297,12 +399,18 @@ function ns.build_filters(frame)
     frame.reset = reset
 end
 
--- the filters drawn (before the list: a slot this profession does not make is let go)
+-- the filters drawn (before the list: a slot the list shown does not offer is let go)
 function ns.draw_filters(frame)
     local filters = frame.filters
-    filters.makeable.on:SetShown(state.makeable == true)
-    filters.skill.on:SetShown(state.skill == true)
-    local choices = ns.slot_choices()
+    -- (first: it reads the recipes, and another profession than before puts the view back; List.lua)
+    local choices, asked = ns.slot_choices()
+    for _, field in ipairs({'makeable', 'skill'}) do
+        local button, holds = filters[field], not state.unlearned
+        button.on:SetShown(holds and state[field] == true)
+        button.label:SetFontObject(holds and 'GameFontHighlightSmall' or 'GameFontDisableSmall')
+        button:SetEnabled(holds)
+    end
+    ns.draw_view_button(frame)
     local known = false
     for _, name in ipairs(choices) do
         known = known or name == state.slot
@@ -310,8 +418,9 @@ function ns.draw_filters(frame)
     if not known then
         state.slot = nil
     end
-    filters.slot:SetShown(#choices > 0)
-    filters.slot.label:SetText(state.slot and format(L.SLOT, state.slot) or L.SLOT_ALL)
+    -- (over those not learned there till a click has asked whether they have any, and the game answered)
+    filters.slot:SetShown(#choices > 0 or not asked)
+    filters.slot.label:SetText(state.slot and slot_words(state.slot) or L.SLOT_ALL)
     filters.slot.on:SetShown(state.slot ~= nil)
 end
 
