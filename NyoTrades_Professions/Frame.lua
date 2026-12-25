@@ -18,7 +18,8 @@
 --           Create is Stop meanwhile: Detail.lua)
 --           and under the materials NyoTrades' judgement of it: a word at the head's right, a few
 --           sentences, the figures (Advice.lua); each material's cost beside it. The list's profit grey
---           where nothing shows the product sells well.
+--           where nothing shows the product sells well. Over the foot, where room is left, the recipe's
+--           skill ranges as a bar (SkillPage.lua, ns.build_point_bar).
 --   right   the market's column (Market.lua): the market of the recipe's product, or of a material of it
 --           clicked, from NyoTrades' data: a few sentences, the price's curve with its level and a cost line,
 --           the daily inflow and outflow, a few figures. A material line under the mouse is lit faintly, the
@@ -360,6 +361,8 @@ local function build_recipe(frame)
     recipe.rest:SetPoint('TOPLEFT', 28, -(22 + MATERIALS * LINE) - 4)
     -- (NyoTrades' judgement of it under the materials, its word at the head's right: Advice.lua)
     ns.build_advice(recipe, RECIPE_WIDTH)
+    -- (the bar of its skill ranges, always at the same place over the foot: SkillPage.lua)
+    recipe.bar = ns.build_point_bar(recipe, 0, RECIPE_HEIGHT - FOOT - ns.BAR_TALL, RECIPE_WIDTH)
     -- at its foot: the amount (-, the box, +), Create, Create all
     local less = look.flat_button(recipe, 20, 20, '-')
     less:SetPoint('BOTTOMLEFT', 0, 4)
@@ -531,6 +534,8 @@ end
 local function draw_head(frame)
     local profession = ns.profession()
     draw_name(frame, profession.name or '')
+    -- (the character's skill, for the recipe's bar)
+    frame.level = profession.level
     local bar = frame.bar
     if profession.most then
         bar:Show()
@@ -629,7 +634,10 @@ local function draw_recipe(frame, recipe)
     local shown = math.min(#materials, MATERIALS)
     local under = #materials == 0 and 26 + LINE or 22 + shown * LINE + (#materials > MATERIALS and LINE or 0)
     -- (its note leaves out what the market's words say of the product, while they are shown)
-    ns.draw_advice(side, recipe, MATERIALS_TOP + lines + under + 6, RECIPE_HEIGHT - FOOT, count, market and market.told)
+    -- (its skill ranges over the column's foot, before the figures of the lowest rank, where the materials and
+    -- the sentences leave them room)
+    local ranged = ns.draw_point_bar(side.bar, recipe, frame.level)
+    side.bar:SetShown(ns.draw_advice(side, recipe, MATERIALS_TOP + lines + under + 6, RECIPE_HEIGHT - FOOT, count, market and market.told, ranged and ns.BAR_TALL or nil))
     -- (the market's column, without a sentence the judgement says)
     ns.draw_market(frame, market, side.said)
     state.amount = bounded(state.amount)

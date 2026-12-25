@@ -270,8 +270,9 @@ end
 -- both from the column's top; count: the drawing's counter (List.lua, ns.counter), as the material
 -- lines'. Nothing where NyoTrades has no row of it (an enchantment, a recipe not read yet). told: what the
 -- market's column says of the product (advice_words). The sentences drawn are kept as side.said, for the
--- market's column to leave them out (Market.lua).
-function ns.draw_advice(side, recipe, top, bottom, count, told)
+-- market's column to leave them out (Market.lua). spare (nil: none): the height the recipe's bar wants over
+-- bottom; the figures of the lowest rank give way to it, the sentences do not. Returns whether it is left free.
+function ns.draw_advice(side, recipe, top, bottom, count, told, spare)
     local craft = recipe and ns.craft_row(recipe.id)
     local judge = craft and nt.craft_judge and nt.craft_judge(craft, count)
     local kind, said, figures
@@ -288,6 +289,8 @@ function ns.draw_advice(side, recipe, top, bottom, count, told)
     side.words:SetPoint('TOPLEFT', side, 'TOPLEFT', 2, -top)
     local height = words ~= '' and words_height(side.words, words, side.advice_width - 4) or 0
     local y = top + (height > 0 and height + GAP or 0)
+    local free = spare ~= nil and top + height <= bottom - spare
+    bottom = free and bottom - spare or bottom
     -- (no room for them under a long source and many materials: not shown, nor the figures under them)
     if top + height > bottom then
         words = ''
@@ -323,4 +326,5 @@ function ns.draw_advice(side, recipe, top, bottom, count, told)
         side.figures[i].label:Hide()
         side.figures[i].value:Hide()
     end
+    return free
 end

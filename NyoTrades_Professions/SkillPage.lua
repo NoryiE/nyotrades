@@ -1,8 +1,8 @@
 -- "Skill up", the page of a profession that takes the room of the three columns (Frame.lua; state.rubric, the
 -- row in the head: Extras.lua), drawn from the way Skill.lua works out:
 --   left      the next step: what to make, how often, from which skill to which, what must be learned for it
---             first, what a skill point costs and what is to be spent on it now, one sentence, "Show recipe"
---             (the recipe chosen in "Craft", or in "Learn") and "Create (n)" (its makings, as many as the bags allow, crafted
+--             first, the bar of its skill ranges (ns.build_point_bar, the recipe's column's too), what a skill
+--             point costs and what is to be spent on it now, one sentence, "Show recipe" (the recipe chosen in "Craft", or in "Learn") and "Create (n)" (its makings, as many as the bags allow, crafted
 --             in the click; "Stop (n)" while any craft runs: Detail.lua, ns.craft_click); under it the
 --             shopping for it: each material, what is held, how many are to be bought and what those cost,
 --             and what the material held counts for and the sales bring
@@ -24,7 +24,7 @@ local nt = ns.nt
 local L = ns.L
 local state = ns.state
 
-local ipairs, tostring, format, min, max, floor, select, concat = ipairs, tostring, format, min, max, floor, select, table.concat
+local ipairs, tostring, tonumber, format, min, max, floor, select, concat = ipairs, tostring, tonumber, format, min, max, floor, select, table.concat
 
 local look, dash = nt.window_look, nt.window_dash
 local text, fill = dash.text, dash.fill
@@ -97,6 +97,99 @@ local function heading(page, left, top, width, words)
     return heads
 end
 
+-- The bar of a recipe's skill ranges (ns.skill_ranges), on this page and in the recipe's column (Frame.lua): a
+-- heading, the character's skill and the chance that a making gives a point, in the color its name has; under
+-- them the skills in orange, yellow, green and a short grey end, where each begins said under it, a white tick
+-- at the character's. BAR_TALL high; hidden till drawn. No mouse, no tooltip
+ns.BAR_TALL = 58
+local BAR_TOP, BAR_HEIGHT, NUMBERS_TOP, TICK_WIDTH = 36, 8, 46, 2
+-- (the least from one number's middle to the next, so that none lies on another)
+local NUMBER_GAP = 24
+function ns.build_point_bar(parent, left, top, width)
+    local bar = CreateFrame('Frame', nil, parent)
+    bar:SetPoint('TOPLEFT', left, -top)
+    bar:SetWidth(width)
+    bar:SetHeight(ns.BAR_TALL)
+    bar.wide = width
+    bar.head = heading(bar, 0, 0, width, L.SK_B_HEAD)
+    bar.skill = text(bar, 'GameFontHighlightSmall')
+    bar.skill:SetPoint('TOPLEFT', 2, -22)
+    bar.chance = text(bar, 'GameFontHighlightSmall', 'RIGHT')
+    bar.chance:SetPoint('TOPRIGHT', -2, -22)
+    bar.parts, bar.numbers = {}, {}
+    for i = 0, 3 do
+        local hex = (dash.DIFFICULTY_COLOR or {})[i] or ''
+        local r, g, b = hex:match('^|c%x%x(%x%x)(%x%x)(%x%x)')
+        local part = fill(bar, tonumber(r or 'ff', 16) / 255, tonumber(g or 'ff', 16) / 255, tonumber(b or 'ff', 16) / 255, .85, 'ARTWORK')
+        part:SetHeight(BAR_HEIGHT)
+        bar.parts[i] = part
+        if i > 0 then
+            bar.numbers[i] = text(bar, 'GameFontDisableSmall', 'CENTER')
+            bar.numbers[i]:SetWidth(NUMBER_GAP)
+        end
+    end
+    bar.tick = fill(bar, 1, 1, 1, 1, 'OVERLAY')
+    bar.tick:SetWidth(TICK_WIDTH)
+    bar.tick:SetHeight(BAR_HEIGHT + 4)
+    bar:Hide()
+    return bar
+end
+
+-- the chance as words: never a sure or a lost one where it is neither
+local function chance_text(chance)
+    if chance >= 1 then
+        return L.SK_B_SURE
+    elseif chance <= 0 then
+        return L.SK_B_NONE
+    end
+    return format(L.SK_B_CHANCE, max(1, min(99, floor(chance * 100 + .5))))
+end
+
+-- and drawn for a recipe at the character's skill; whether there is one (nothing where its thresholds are not
+-- known). Drawn again for the same (the recipes are read anew where the game says they changed) nothing is
+-- worked out; shown or not is left to whoever draws it
+function ns.draw_point_bar(bar, recipe, skill)
+    -- (a trainer visited may name another skill to learn it at)
+    local told = ns.trainer_stamp()
+    if bar.told == told and bar.recipe == recipe and bar.at == skill then
+        return bar.has
+    end
+    local ranges = recipe and ns.skill_ranges(recipe, skill) or nil
+    bar.recipe, bar.at, bar.told, bar.has = recipe, skill, told, ranges ~= nil
+    if not ranges then
+        return false
+    end
+    local function x_of(at)
+        return (at - ranges.left) / (ranges.right - ranges.left) * bar.wide
+    end
+    bar.skill:SetText(format(L.SK_B_SKILL, skill))
+    bar.chance:SetText(((dash.DIFFICULTY_COLOR or {})[ranges.color] or '') .. chance_text(ranges.chance) .. '|r')
+    local from = {[0] = ranges.left, ranges.yellow, ranges.green, ranges.grey, ranges.right}
+    for i = 0, 3 do
+        local part, x = bar.parts[i], x_of(from[i])
+        local width = x_of(from[i + 1]) - x
+        part:SetShown(width > 0)
+        if width > 0 then
+            part:SetPoint('TOPLEFT', x, -BAR_TOP)
+            part:SetWidth(width)
+        end
+    end
+    -- (the numbers' middles under the borders, moved apart where those lie too close, the last within the bar)
+    local middle, most = {}, bar.wide - NUMBER_GAP / 2
+    for i = 1, 3 do
+        middle[i] = max(x_of(from[i]), i > 1 and middle[i - 1] + NUMBER_GAP or NUMBER_GAP / 2)
+    end
+    for i = 3, 1, -1 do
+        middle[i] = min(middle[i], most - (3 - i) * NUMBER_GAP)
+        bar.numbers[i]:SetPoint('TOPLEFT', middle[i] - NUMBER_GAP / 2, -NUMBERS_TOP)
+        bar.numbers[i]:SetText(tostring(from[i]))
+    end
+    -- (no green where grey begins with it)
+    bar.numbers[2]:SetShown(ranges.green < ranges.grey)
+    bar.tick:SetPoint('TOPLEFT', max(0, min(bar.wide - TICK_WIDTH, x_of(skill) - TICK_WIDTH / 2)), -(BAR_TOP - 2))
+    return true
+end
+
 -- a label at a side's left and a value at its right end
 local function pair(side, top, words)
     local one = {label = text(side, 'GameFontDisable'), value = text(side, nil, 'RIGHT')}
@@ -141,6 +234,7 @@ local function build_left(page)
     side.make = text(side, 'GameFontHighlight')
     side.make:SetPoint('TOPLEFT', PAD + 2, -126)
     side.make:SetWidth(LEFT_WIDTH - 4)
+    side.bar = ns.build_point_bar(side, PAD, 142, LEFT_WIDTH)
     side.per_point = pair(side, 144, L.SK_PER_POINT)
     side.spend = pair(side, 158, L.SK_SPEND)
     side.words = text(side, 'GameFontHighlightSmall')
@@ -187,6 +281,35 @@ local function build_left(page)
     side.own = pair(side, 464, L.SK_OWN)
     side.proceeds = pair(side, 478, L.SK_PROCEEDS)
     page.left = side
+end
+
+-- The bar under the step's line, or none (its thresholds not known): what is under it moves down for it, less the
+-- further down it stands, as the gaps between the parts are drawn in; all of it ends above the page's foot
+local function place_left(side, shown)
+    side.bar:SetShown(shown)
+    if (side.moved or false) == shown then
+        return
+    end
+    side.moved = shown
+    local function down(part, x, top, by)
+        part:SetPoint('TOPLEFT', x, -(top + (shown and by or 0)))
+    end
+    local function down_pair(one, top, by)
+        down(one.label, PAD + 2, top, by)
+        one.value:SetPoint('TOPRIGHT', side, 'TOPLEFT', PAD + LEFT_WIDTH - 4, -(top + (shown and by or 0)))
+    end
+    down_pair(side.per_point, 144, 60)
+    down_pair(side.spend, 158, 60)
+    down(side.words, PAD + 2, 176, 59)
+    down(side.button, PAD, 210, 56)
+    down(side.create, PAD + 148, 210, 56)
+    down(side.shop_heads, PAD, 246, 50)
+    for i, line in ipairs(side.lines) do
+        down(line, PAD, SHOP_TOP + (i - 1) * SHOP_TALL, 48)
+    end
+    down(side.more, PAD + 26, SHOP_TOP + SHOP_ROWS * SHOP_TALL, 48)
+    down_pair(side.own, 464, 44)
+    down_pair(side.proceeds, 478, 44)
 end
 
 local function build_right(page)
@@ -276,8 +399,9 @@ local function learn_text(step, short, fits)
 end
 
 -- the next step, as far as the bags do not move it
-local function draw_next(side, step)
+local function draw_next(side, step, level)
     local one = step.one
+    place_left(side, ns.draw_point_bar(side.bar, one.recipe, level))
     local icon = one.item and select(3, item_info(one.item))
     side.icon:SetTexture(icon or one.recipe.icon or QUESTION_MARK)
     side.title:SetText(ns.title_color(one.recipe) .. one.recipe.name .. '|r')
@@ -383,10 +507,12 @@ local function draw_plan(page, plan)
         return
     end
     local side = page.right
+    -- (the colors of those not learned, which else only the list of "Learn" sets: Groups.lua)
+    ns.shade_unlearned((ns.recipes()))
     for _, step in ipairs(plan.steps) do
         step.color = ns.title_color(step.one.recipe)
     end
-    draw_next(page.left, plan.steps[1])
+    draw_next(page.left, plan.steps[1], plan.level)
     side.heads.words:SetText(format(L.SK_PATH, plan.reach))
     side.total:SetText(format(L.SK_TOTAL, plan.reach))
     side.sum:SetText(cost_text(plan.total))

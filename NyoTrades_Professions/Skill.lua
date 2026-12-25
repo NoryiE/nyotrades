@@ -55,6 +55,10 @@ local BIND_PICKUP, LONG = 1, 600000
 -- how far above the skill an item asks the tables put yellow at most (but for a handful of some 1800)
 local WIDE = 50
 
+-- a recipe's bar (ns.skill_ranges): the least stretch before yellow where it is not known what skill it is learned
+-- at, the grey end's share of what is before it
+local LEAST_STRETCH, TAIL = 10, .1
+
 -- the chance that a making gives skill at a skill, by the thresholds {yellow, grey}
 function ns.skill_chance(fact, skill)
     if skill < fact.yellow then
@@ -63,6 +67,46 @@ function ns.skill_chance(fact, skill)
         return 0
     end
     return (fact.grey - skill) / (fact.grey - fact.yellow)
+end
+
+-- the chance at the character's own skill, as the way counts it and the bar of a recipe shows it (SkillPage.lua):
+-- of a learned recipe the thresholds' where the game's color says one is neither sure nor gone and they agree,
+-- else the color's (0 where the game says it gives none); of one not learned the thresholds'
+function ns.own_chance(recipe, fact, skill)
+    local chance = ns.skill_chance(fact, skill)
+    if not recipe.learned then
+        return chance
+    elseif not recipe.skill then
+        return 0
+    end
+    return recipe.difficulty > 0 and chance > 0 and chance < 1 and chance or BY_COLOR[recipe.difficulty]
+end
+
+-- What the bar of a recipe shows at a skill: {left (the skill its left end stands for: the one it can be learned
+-- at, by a trainer visited, else an item that teaches it, else the tables; not known: a stretch before yellow),
+-- yellow, green, grey (where each begins; green by the names' own rule, ns.fact_color), right (its right end),
+-- chance (ns.own_chance), color (the difficulty the name's color goes by)}; nil without a skill or thresholds
+-- that rise
+function ns.skill_ranges(recipe, skill)
+    local fact = ns.recipe_fact(recipe.id)
+    if not (skill and fact and fact.yellow and fact.grey > fact.yellow) then
+        return nil
+    end
+    local yellow, green, grey = fact.yellow, fact.yellow, fact.grey
+    while ns.fact_color(fact, green) < 2 do
+        green = green + 1
+    end
+    local trained, learn = ns.trainer_finder()(recipe), nil
+    for _, asked in pairs(fact.item_skill) do
+        learn = min(learn or asked, asked)
+    end
+    learn = trained and trained.rank or learn or fact.learn or yellow - max(LEAST_STRETCH, floor((grey - yellow) / 2))
+    local left = min(yellow, max(1, learn))
+    local color = ns.fact_color(fact, skill)
+    if recipe.learned then
+        color = recipe.skill and recipe.difficulty or 3
+    end
+    return {left = left, yellow = yellow, green = green, grey = grey, right = grey + max(1, ceil((grey - left) * TAIL)), chance = ns.own_chance(recipe, fact, skill), color = color}
 end
 
 -- the makings a point takes on average (only where the recipe gives any there)
@@ -828,9 +872,8 @@ function ns.skill_candidates(skill, crafts, most)
                     from = learn and learn.from or skill, last = fact.grey - 1, ups = max(1, recipe.learned and recipe.ups or fact.ups or 1), yield = craft and craft.yield or 0,
                     vendor = 0}
                 if recipe.learned then
-                    local chance = ns.skill_chance(one, skill)
                     one.last = max(one.last, skill)
-                    one.now = recipe.difficulty > 0 and chance > 0 and chance < 1 and chance or BY_COLOR[recipe.difficulty]
+                    one.now = ns.own_chance(recipe, fact, skill)
                 end
                 if craft and craft.item then
                     one.item, one.sold = craft.item, craft.sold
