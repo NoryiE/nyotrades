@@ -36,7 +36,8 @@ The page is one view of eleven (Overview, Market, Weekly plan, Auctions, Items, 
 Log), and of one more, the First setup, while that is not finished (the address's hash says which; #items/<item ID> an item's page), in German or English (the browser's language first, a switch in the page after, kept in
 the browser's localStorage); its words are WORDS. Everything from the state or the statistics is put in
 as text, never as markup; it loads nothing from elsewhere (its links out are the credit
-TradeSkillMaster's terms ask for and Blizzard's developer portal, where the player makes the access), and draws its charts itself (inline SVG).
+TradeSkillMaster's terms ask for, Blizzard's developer portal, where the player makes the access, and in the
+footer the program's repository on GitHub, source()), and draws its charts itself (inline SVG).
 """
 
 import collections
@@ -62,6 +63,7 @@ import outlook
 import learn
 import stats
 import store
+import update
 
 # how many looks the page lists
 HISTORY = 50
@@ -3646,11 +3648,21 @@ WORDS_JSON = _safe_json(WORDS_FILLED)
 FIGURES_JSON = _safe_json(FIGURES)
 
 
+SOURCE = ' &middot; <a href="https://github.com/%s" target="_blank" rel="noopener noreferrer">GitHub</a>'
+
+
+def source():
+    """the footer's link to the program's repository on GitHub, the one its updates come from
+    (update.REPOSITORY); nothing where the program names none"""
+    named = update.REPOSITORY
+    return SOURCE % named if update.REPOSITORY_NAME.fullmatch(named or "") else ""
+
+
 def html(token, run, nonce):
-    """the page as served: this run's token and mark, the nonce of its style and script, its words and
-    the figures they name"""
+    """the page as served: this run's token and mark, the nonce of its style and script, the footer's link
+    to the repository, its words and the figures they name"""
     return (PAGE.replace("{{token}}", token).replace("{{run}}", run).replace("{{nonce}}", nonce)
-            .replace("{{words}}", WORDS_JSON).replace("{{figures}}", FIGURES_JSON))
+            .replace("{{source}}", source()).replace("{{words}}", WORDS_JSON).replace("{{figures}}", FIGURES_JSON))
 
 
 # the page: one file, its style and script within; what comes from the state is put in as text only
@@ -4133,7 +4145,7 @@ th button { border: none; background: none; padding: 0; color: inherit; font: in
 </section>
 </main>
 <footer class="dim"><span data-t="credit"></span>
-(<a href="https://tradeskillmaster.com" target="_blank" rel="noopener noreferrer">tradeskillmaster.com</a>)</footer>
+(<a href="https://tradeskillmaster.com" target="_blank" rel="noopener noreferrer">tradeskillmaster.com</a>){{source}}</footer>
 <svg id="ns" hidden></svg>
 <script type="application/json" id="words">{{words}}</script>
 <script type="application/json" id="figures">{{figures}}</script>

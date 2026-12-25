@@ -103,7 +103,7 @@
   "NyoTrades/fetcher/markets.py": "3cb9da4f8e4a1c2e333b1a17517f36c19666e1f1192f60482ef2127a6b765bab",
   "NyoTrades/fetcher/mcp_server.py": "3fed8fbd88990aaacb187d65cd28c11dd33680114ae135475917022b798e6969",
   "NyoTrades/fetcher/outlook.py": "73f73143c959234d08384d76c30192eca7f8017e21faa4eeeeb5c4b0f384a58f",
-  "NyoTrades/fetcher/page.py": "61d1928ced835cd300811831cb35c9236f690257183b5370b3192d930d1a0309",
+  "NyoTrades/fetcher/page.py": "f89cd2b68309c445cc36f2e8a6087634d9fb8ce138dde92c5ef683fb488eae93",
   "NyoTrades/fetcher/providers.py": "105b8f3735893ed41fa1e0cdc1d8042745312e2e72d5ddddc992c4056c49cf21",
   "NyoTrades/fetcher/research_brief.de.txt": "3ca9d09eefa9b00cf39a21bdb0e69d5f8382256673d9af2b77c0b95d3aa78bc5",
   "NyoTrades/fetcher/research_brief.en.txt": "49eefef936ca9b4798cbe12f94ba1c88182f41101de8ed9f407c24e027248c39",
