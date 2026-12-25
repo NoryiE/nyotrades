@@ -870,6 +870,37 @@ local function read_mailbox()
     end
 end
 
+-- For NyoTrades Mail (an addon of its own, its window in the place of the game's mailbox): the mailbox
+-- read now, as at every change of it (before each mail it empties, so that no sale is missed); and
+-- what a mail of the auction house's is, by its invoice, else by its subject: {kind ("sold", "pending" (sold,
+-- the gold comes in a later mail), "bought", "expired", "cancelled", "outbid"), name (the item's), n (units;
+-- nil: not said), price (what was paid, all units), deposit, cut (copper), hour, minute (pending: when the
+-- gold is due)}; nil for any other mail. Nothing is written by it.
+ns.mail_read = read_mailbox
+local INVOICES = {seller = 'sold', seller_temp_invoice = 'pending', buyer = 'bought'}
+function ns.mail_kind(i)
+    if not (GetInboxInvoiceInfo and GetInboxHeaderInfo) then
+        return
+    end
+    local kind, name, _, bid, _, deposit, cut, _, hour, minute, count = GetInboxInvoiceInfo(i)
+    if INVOICES[kind] then
+        return {kind = INVOICES[kind], name = type(name) == 'string' and name or '', n = max(1, tonumber(count) or 1), price = tonumber(bid) or 0,
+            deposit = tonumber(deposit) or 0, cut = tonumber(cut) or 0, hour = tonumber(hour), minute = tonumber(minute)}
+    end
+    local subject = select(4, GetInboxHeaderInfo(i))
+    if type(subject) ~= 'string' then
+        return
+    end
+    for _, known in ipairs({{'expired', AUCTION_EXPIRED_MAIL_SUBJECT}, {'cancelled', AUCTION_REMOVED_MAIL_SUBJECT}, {'outbid', AUCTION_OUTBID_MAIL_SUBJECT}}) do
+        local pattern = subject_pattern(known[2])
+        local item = pattern and strmatch(subject, pattern)
+        if item then
+            local _, units = unsold(i, subject)
+            return {kind = known[1], name = item, n = units}
+        end
+    end
+end
+
 -- The auction house's mails emptied, one after another: a click on the button over the mailbox. A mail
 -- is the house's when it has an invoice (a sale, a purchase won) or brings an auction back unsold; what
 -- it holds is written down first (read_mailbox). The game takes a mail's gold and items a moment after

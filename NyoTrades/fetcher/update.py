@@ -11,9 +11,10 @@ This file imports nothing of ours: with an install broken off half way, the othe
 versions, and this one must still run to put them back.
 
 A release carries two files: version.json ({"version", "sha256", "size", "notes": {"de", "en"}}, of the
-package) and NyoTrades.zip (tools/build_release.py makes both). The package holds two folders, NyoTrades (with
-fetcher inside) and NyoTrades_Professions, and in fetcher/release.json what it is: {"version", "files": {name:
-SHA-256}}, a file's name its path in the package. Only names such a list has are ever written or removed: the
+package) and NyoTrades.zip (tools/build_release.py makes both). The package holds the folders NyoTrades (with
+fetcher inside) and NyoTrades_Professions, perhaps further ones named NyoTrades_<Name> (_goes says where those
+are written), and in fetcher/release.json what it is: {"version", "files": {name: SHA-256}}, a file's name its
+path in the package. Only names such a list has are ever written or removed: the
 new package's written, those only the old one had removed (and only while they are as the old package made
 them); release.json itself besides. protected() is a second guard on top: the player's own files.
 
@@ -70,6 +71,8 @@ UP_SECONDS = 120
 RESTART = 75
 
 MAIN, PROFESSIONS = "NyoTrades", "NyoTrades_Professions"
+# the name of an addon's folder that goes along with NyoTrades; the folders in a package at most, NyoTrades counted
+COMPANION, FOLDERS_MOST = re.compile(r"NyoTrades_[A-Za-z0-9]{1,24}", re.ASCII), 8
 MANIFEST = "NyoTrades/fetcher/release.json"
 TOCS = (f"{MAIN}/{MAIN}.toc", f"{PROFESSIONS}/{PROFESSIONS}.toc")
 # without these a package is none
@@ -101,8 +104,9 @@ HELD_TRIES, HELD_PAUSE = 20, 0.05
 # what a newer release is: notes {"de", "en"}, either or both, {} without
 Offer = namedtuple("Offer", "version sha256 size notes")
 # an AddOns folder with NyoTrades in it: whether its NyoTrades has a fetcher and whether NyoTrades_Professions is
-# beside it; files: {name: SHA-256} the package installed there owns ({} when it was not a package's)
-Place = namedtuple("Place", "addons fetcher professions files")
+# beside it; files: {name: SHA-256} the package installed there owns ({} when it was not a package's); known: the
+# folders that package had, in lower case (none when it cannot be told)
+Place = namedtuple("Place", "addons fetcher professions files known")
 # a file to write (data: bytes) or to remove (None) in the place of that number
 Change = namedtuple("Change", "place name data")
 
@@ -150,12 +154,12 @@ def installed(addon):
 
 
 def safe_name(name):
-    """whether a name is a file's in one of the package's two folders, and nothing else: no way out of
-    them, no drive, no name Windows reads as something else"""
+    """whether a name is a file's in a folder a package may have (NyoTrades, NyoTrades_<Name>), and nothing
+    else: no way out of it, no drive, no name Windows reads as something else"""
     if not isinstance(name, str) or len(name) > 160:
         return False
     parts = name.split("/")
-    return 2 <= len(parts) <= 8 and parts[0] in (MAIN, PROFESSIONS) \
+    return 2 <= len(parts) <= 8 and (parts[0] == MAIN or COMPANION.fullmatch(parts[0]) is not None) \
         and all(PART.fullmatch(part) and not RESERVED.fullmatch(part) for part in parts)
 
 
@@ -360,10 +364,15 @@ def inspect(data, version):
     for name, sha in manifest["files"].items():
         if digest(contents[name]) != sha:
             raise bad("not as its list says:", name)
-    for name in NEEDED:
+    tops = sorted({name.split("/")[0] for name in contents})
+    if len(tops) > FOLDERS_MOST:
+        raise bad("too many folders")
+    # (two spellings of one folder: their .toc files are a name twice, see above)
+    tocs = [f"{top}/{top}.toc" for top in tops]
+    for name in (*NEEDED, *tocs):
         if name not in contents:
             raise bad("missing:", name)
-    for name in TOCS:
+    for name in tocs:
         if toc_version(contents[name].decode("utf-8", errors="replace")) != version:
             raise bad("another version in", name)
     for name, content in contents.items():
@@ -408,9 +417,9 @@ def _real(path):
 
 
 def _manifest_in(fetcher):
+    """the list in a fetcher folder; one without a version and files when there is none"""
     raw = _bytes_of(fetcher / "release.json")
-    manifest = manifest_of(raw) if raw else None
-    return manifest["files"] if manifest else {}
+    return (manifest_of(raw) if raw else None) or {"version": None, "files": {}}
 
 
 def game_folders(here):
@@ -451,17 +460,27 @@ def places(here, folders=()):
             continue
         seen.add(real)
         fetcher = (addons / MAIN / "fetcher").is_dir()
-        # (without a fetcher there is no list of its own: it was updated along with the program's folder)
-        found.append(Place(addons, fetcher, (addons / PROFESSIONS).is_dir(), _manifest_in(addons / MAIN / "fetcher") if fetcher else own))
+        # (without a fetcher there is no list of its own: it was updated along with the program's folder, unless
+        # its version is another: then the program's list does not tell which folders were ever put there)
+        manifest = _manifest_in(addons / MAIN / "fetcher") if fetcher else own
+        told = fetcher or _same(installed(addons / MAIN), own["version"])
+        known = frozenset(name.split("/")[0].lower() for name in manifest["files"]) if told else frozenset()
+        found.append(Place(addons, fetcher, (addons / PROFESSIONS).is_dir(), manifest["files"], known))
     return found
 
 
 def _goes(name, place):
     """whether a file of the package belongs into a place: the fetcher only where one is, and
-    NyoTrades_Professions only where it is (the player may have removed it on purpose)"""
+    NyoTrades_Professions only where it is (the player may have removed it on purpose). A further folder:
+    where it is, and where the list of the package installed there does not name it (place.known): it is new
+    then. So one the player removed stays away for as long as that list names it, and is added again where
+    it does not: after the way back to a version before the folder, or without a list that holds"""
     if name.startswith(f"{MAIN}/fetcher/"):
         return place.fetcher
-    return place.professions if name.startswith(PROFESSIONS + "/") else True
+    top = name.split("/")[0]
+    if top == PROFESSIONS:
+        return place.professions
+    return top == MAIN or top.lower() not in place.known or (Path(place.addons) / top).is_dir()
 
 
 def changes_for(manifest, contents, targets):
@@ -631,7 +650,8 @@ def _back_up(path, targets, changes, paths, was, becomes):
             elif change.data is not None:
                 made.append([change.place, change.name, digest(change.data)])
                 parts = change.name.split("/")
-                for n in range(2, len(parts)):
+                # (from the addon's own folder on: it may be new too)
+                for n in range(1, len(parts)):
                     each = [change.place, "/".join(parts[:n])]
                     if each not in folders and not _at(targets[change.place].addons, each[1]).is_dir():
                         folders.append(each)
@@ -788,9 +808,9 @@ def install(folder, here, folders, manifest, contents, was):
 def bring_back(folder, here, folders):
     """previous.zip's files back in their places, the ones that came with the install after it gone (while
     they are as it made them); returns the version now installed. What no longer belongs into its place is
-    left out (_goes: NyoTrades_Professions or a fetcher the player removed since), and so is a game folder
-    without NyoTrades by now. Trouble "other_version" when the version installed is not the one the backup
-    was kept for."""
+    left out (_goes: an addon's folder or a fetcher the player removed since), and so is a game folder
+    without NyoTrades by now. A folder the install added is left empty: the game takes no notice of it.
+    Trouble "other_version" when the version installed is not the one the backup was kept for."""
     folder, was = Path(folder), installed(Path(here).parent)
     with _alone(folder):
         targets, allowed = places(here, folders), _addons_of(here)

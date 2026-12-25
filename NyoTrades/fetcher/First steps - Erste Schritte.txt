@@ -2,7 +2,7 @@ NyoTrades - Erste Schritte
 ==========================
 
 1. Python 3.9 oder neuer von python.org installieren. Dabei "Add python.exe to PATH" ankreuzen.
-2. Die beiden Ordner NyoTrades und NyoTrades_Professions aus dem Paket nach
+2. Alle Ordner aus dem Paket (NyoTrades und jeden, der mit NyoTrades_ beginnt) nach
    World of Warcraft\_forever_\Interface\AddOns legen (für Retail: _retail_\Interface\AddOns).
    Sie müssen direkt in AddOns liegen, nicht in einem weiteren Ordner.
 3. Im Ordner NyoTrades\fetcher die Datei "NyoTrades Companion.cmd" doppelt anklicken.
@@ -23,7 +23,7 @@ NyoTrades - First steps
 =======================
 
 1. Install Python 3.9 or newer from python.org. Tick "Add python.exe to PATH" while doing so.
-2. Put the two folders NyoTrades and NyoTrades_Professions from the package into
+2. Put all folders from the package (NyoTrades and every one that begins with NyoTrades_) into
    World of Warcraft\_forever_\Interface\AddOns (for Retail: _retail_\Interface\AddOns).
    They must lie directly in AddOns, not inside another folder.
 3. In the folder NyoTrades\fetcher, double-click the file "NyoTrades Companion.cmd".

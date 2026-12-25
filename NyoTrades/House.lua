@@ -135,15 +135,15 @@ function ns.frame_squeezed(window)
     return kept[window] ~= nil
 end
 
--- The auction house window out of the layout while NyoTrades' window is the player's choice, in it
--- while the game's is; only while it is hidden (a window shown cannot leave or enter the layout's
--- places). Its area kept as the squeezed values are: an area found again where we had none is the
--- game's new one.
-local function place_house(window)
+-- A window of the game's out of the layout while ours is the player's choice, in it (inside) while the
+-- game's is; only while it is hidden (a window shown cannot leave or enter the layout's places). Its area
+-- kept as the squeezed values are: an area found again where we had none is the game's new one. The
+-- auction house window (place_house), and the mailbox's for NyoTrades Mail.
+function ns.place_frame(window, inside)
     if not window or window:IsShown() or not laid_out(window) then
         return
     end
-    if ns.blizzard_house() then
+    if inside then
         if outside[window] then
             SetUIPanelAttribute(window, 'area', outside[window].value)
             outside[window] = nil
@@ -155,6 +155,14 @@ local function place_house(window)
             SetUIPanelAttribute(window, 'area', nil)
         end
     end
+end
+local function place_house(window)
+    ns.place_frame(window, ns.blizzard_house())
+end
+
+-- whether a window is out of the layout by us
+function ns.frame_outside(window)
+    return outside[window] ~= nil
 end
 
 -- (A window says where it stands not always to the last digit of where it was put: one the game draws
@@ -187,6 +195,7 @@ local function home(window)
         window:SetPoint('CENTER', UIParent, 'CENTER', 0, 0)
     end
 end
+ns.frame_home = home
 
 -- Whether a window may not be moved now: one that says it is protected, in combat (the game then blocks
 -- moving it from an addon's code without an error: the call does nothing). The auction house's window is
@@ -463,14 +472,71 @@ companion:RegisterEvent('ADDON_LOADED')
 pcall(companion.RegisterEvent, companion, 'TRADE_SKILL_SHOW')
 pcall(companion.RegisterEvent, companion, 'TRAINER_SHOW')
 pcall(companion.RegisterEvent, companion, 'TRAINER_UPDATE')
-companion:SetScript('OnEvent', function(_, event, name)
+local function companion_event(event, name)
     local trainer = event == 'TRAINER_SHOW' or event == 'TRAINER_UPDATE'
     if event == 'TRADE_SKILL_SHOW' or trainer and ns.at_profession_trainer() or name == 'Blizzard_Professions' then
         load_companion()
     end
-end)
+end
 ns.on_login(function()
     if ProfessionsFrame then
         load_companion()
+    end
+end)
+
+-- NyoTrades Mail (an addon of its own: our window in the place of the game's mailbox), loaded once, when a
+-- mailbox is first opened. The game's mailbox window is there from the start; where ours is the player's
+-- choice (NyoTradesDB.blizzard_mail: true the game's) and the addon can be loaded, it leaves the layout at
+-- login, before it is ever shown: in it, another window of the game's opening (the friends list) would
+-- take its place, and hidden it closes the mailbox. Should the loading fail after all, the game's window
+-- stands where the layout would put it, and is in the layout again from the next visit on.
+-- (Heard by the same frame as the loading of NyoTrades Professions, each with its own events.)
+local MAIL = 'NyoTrades_Mail'
+function ns.blizzard_mail()
+    return type(NyoTradesDB) == 'table' and NyoTradesDB.blizzard_mail == true
+end
+local function mail_loadable()
+    local ask = C_AddOns and C_AddOns.IsAddOnLoadable
+    if type(ask) ~= 'function' then
+        return false
+    end
+    -- (third: as an addon loaded on demand; else the game says it is not loadable for being one)
+    local ok, loadable = pcall(ask, MAIL, nil, true)
+    return ok and loadable == true
+end
+pcall(companion.RegisterEvent, companion, 'MAIL_SHOW')
+local function mailbox_event(event)
+    local window = MailFrame
+    if event == 'MAIL_CLOSED' then
+        -- (only after a failed loading; once the game has hidden its window)
+        C_Timer.After(0, function()
+            if window and not window:IsShown() then
+                ns.place_frame(window, true)
+                companion:UnregisterEvent('MAIL_CLOSED')
+            end
+        end)
+        return
+    end
+    companion:UnregisterEvent('MAIL_SHOW')
+    local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
+    local ok, loaded
+    if type(load) == 'function' then
+        ok, loaded = pcall(load, MAIL)
+    end
+    if not (ok and loaded) and type(window) == 'table' and outside[window] then
+        home(window)
+        pcall(companion.RegisterEvent, companion, 'MAIL_CLOSED')
+    end
+end
+companion:SetScript('OnEvent', function(_, event, name)
+    if event == 'MAIL_SHOW' or event == 'MAIL_CLOSED' then
+        mailbox_event(event)
+    else
+        companion_event(event, name)
+    end
+end)
+ns.on_login(function()
+    if type(MailFrame) == 'table' and not ns.blizzard_mail() and mail_loadable() then
+        ns.place_frame(MailFrame, false)
     end
 end)
