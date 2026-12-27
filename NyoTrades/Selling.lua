@@ -75,6 +75,8 @@ local function vendor_of(id)
     local known = ns.known and ns.known(id)
     return known and type(known.vendor) == 'number' and known.vendor > 0 and known.vendor or nil
 end
+-- (the tooltip's line of it, Tooltip.lua)
+ns.vendor_of = vendor_of
 
 -- What the units of an item in the bags bring at the price the Sell tab would start with (Window\SellTab.lua,
 -- post_price, of the reading given), after the cut, less what they cost (Results.lua,

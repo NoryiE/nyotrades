@@ -11,6 +11,7 @@ L.AGE_DAYS = '%d d'
 L.AGO = '%s ago'
 
 -- the tooltip
+L.TT_VENDOR = 'Vendor'
 L.TT_MARKET = 'Market'
 L.TT_NOT_LISTED = 'none listed'
 L.TT_USUALLY = 'usually %s'
@@ -436,6 +437,8 @@ L.TIER_TIP_AT = "Click: post at this price"
 L.W_LONE = 'one seller'
 L.I_LONE_ONE = "Only one seller lists it at that: that is their asking price, not the market's."
 L.I_LONE = "Hardly anyone lists it at that: that is an asking price, not the market's."
+L.I_VENDOR = "At a vendor for %s each."
+L.I_VENDOR_LIMITED = "At a vendor for %s each, limited stock."
 L.W_UNSOLD = "not shown to sell at that"
 L.W_ABSENT = 'nobody else lists it now (full scan); price: the usual one from the data'
 L.W_ABSENT_DATA = 'nobody else lists it now (full scan); price: the market from the data'
@@ -501,6 +504,17 @@ L.BUY_NO_QUOTE = 'The auction house did not answer. No purchase was sent.'
 L.BUY_FASTER = 'The listing is no longer there; someone was probably faster. Nothing was bought.'
 L.BUY_STILL = 'The auction house turned the purchase down; a listing at this price or less still stands. Nothing was bought.'
 L.BUY_PAID = '%s taken without a confirmation: the item should be in your mail.'
+-- the tracker, the small box with the next step of "Skill up" (Tracker.lua)
+L.TRK_HEAD = '%s %d / %d'
+L.TRK_MAKE = '%d × %s, to %d'
+L.TRK_MORE = '+%d more'
+L.TRK_NEXT = 'Then: %s from %d'
+L.TRK_AGE = 'Path worked out %s ago'
+L.TRK_MAX = 'Skill at its maximum'
+L.TRK_OPEN = 'Open Skill up for the further path.'
+L.TRK_TITLE = 'Tracker'
+L.TRK_COMBAT = 'The profession window cannot be opened in combat.'
+L.TRK_UNLOADED = 'The profession window cannot be loaded. The addon NyoTrades Professions has to be enabled.'
 -- (the dialog over the window when a click on Buy did not buy: Window\Notice.lua; the title says what
 -- came of it, the sentence why)
 L.NOTICE_OK = 'Got it'

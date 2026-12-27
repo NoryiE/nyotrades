@@ -111,10 +111,12 @@ function ns.view_reset()
     end
     state.slot, state.other_slot = nil, nil
 end
--- a page of the head's row shown ('craft', 'skill', 'learn'), with the list that belongs to it
+-- a page of the head's row shown ('craft', 'skill', 'learn', 'earn', 'balance'), with the list that belongs to it
+-- ("Skill up", "Earn" and "Balance" show none; "Earn" begins with its suggestion each time,
+-- "Skill up" with the first step)
 function ns.rubric_set(key)
-    state.rubric = key
-    if key ~= 'skill' and (key == 'learn') ~= (state.unlearned == true) then
+    state.rubric, state.earn_pick, state.skill_pick = key, nil, nil
+    if key ~= 'skill' and key ~= 'earn' and key ~= 'balance' and (key == 'learn') ~= (state.unlearned == true) then
         ns.view_toggle()
     end
 end

@@ -74,6 +74,10 @@
 --                  from which they ran out, where it holds the chance down)}
 --   ns.chance_preset(two, eight, day)   the duration to suggest: the shortest whose chance is high, else
 --                  the longest; nil without the chances
+--   ns.sell_hours(key, price, n)   the hours suggested so for units not at hand (NyoTrades Professions'
+--                  advice): by what was read just now; without a reading by the data, which knows how many
+--                  units are listed but not at what prices: only where the suggestion is the same with all of
+--                  them ahead and with none. nil: none can be made
 --   ns.chance_step(pct)  'high', 'mid' or 'low', and the percent as said (rounded to tens, at most 90;
 --                  nil under 10)
 --   ns.chance_odds(gone, posted, factor, s, ahead, n[, spread, share, capped])   the formula alone:
@@ -85,7 +89,7 @@
 -- own: the player's own listings of the item ({price, units}; nil: none), Auctions.lua's ns.own_listed.
 local _, ns = ...
 
-local floor, min, max, exp, log, sqrt, ipairs, strfind, strmatch, sort, tonumber = floor, min, max, math.exp, math.log, math.sqrt, ipairs, strfind, strmatch, sort, tonumber
+local floor, min, max, exp, log, sqrt, ipairs, select, strfind, strmatch, sort, tonumber = floor, min, max, math.exp, math.log, math.sqrt, ipairs, select, strfind, strmatch, sort, tonumber
 
 local DAY, HOUR = 86400, 3600
 -- the days a rate is taken from: the newest RATE_DAYS past days of the house's own (Daily.lua), of
@@ -568,4 +572,24 @@ function ns.sell_chances(key, price, n, tiers, own, chosen)
         facts.ranout = capped and lives.ranout or nil
     end
     return two, eight, day, ahead, figure, basis, upto(n, hours[chosen or suggested], tiers, own), not lives and capped, suggested, facts
+end
+
+-- The hours suggested away from the Sell tab (see the top)
+function ns.sell_hours(key, price, n)
+    local own = ns.own_listed and ns.own_listed(key) or nil
+    local function suggested(tiers)
+        return (select(9, ns.sell_chances(key, price, n, tiers, own)))
+    end
+    local reading = ns.live(key)
+    local number
+    if reading then
+        number = suggested(reading.tiers)
+    else
+        local e = ns.price(key)
+        local units = e and e.units or 0
+        -- (all of them under the price, or none: what is so either way is so)
+        local first = units > 0 and suggested({}) or nil
+        number = first and first == suggested({{1, units}}) and first or nil
+    end
+    return number and ns.DURATION_HOURS[number] or nil
 end

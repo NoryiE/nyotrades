@@ -897,9 +897,12 @@ local function professions(crafts)
     local here = ns.at_house() and true or false
     for _, item in ipairs(best and ns.chain_shop and ns.chain_shop(best) or {}) do
         if #shop < MOST_ROWS then
-            local key = tostring(item.id)
-            shop[#shop + 1] = {key = key, units = item.units, value = ns.money(item.cost) .. (item.short > 0 and '  |cffff9933!|r' or ''),
-                search = key, away = not here or nil, tip = buy_hours(format(L.ADV_L_SHOP_TIP, best.name), key)}
+            local key, tip = tostring(item.id), format(L.ADV_L_SHOP_TIP, best.name)
+            -- (all of it from a vendor: nothing to search for at the auction house, and no hour to buy it there;
+            -- where only the rest is his, the cheaper listings are bought at the house first)
+            shop[#shop + 1] = item.all_vendor and {key = key, units = item.units, value = ns.money(item.cost) .. '  |cff9d9d9d' .. L.W_VENDOR .. '|r', away = true, tip = tip}
+                or {key = key, units = item.units, value = ns.money(item.cost) .. (item.short > 0 and '  |cffff9933!|r' or ''),
+                    search = key, away = not here or nil, tip = buy_hours(tip, key)}
         end
     end
     return concat(said, ' '), rows, shop, best

@@ -27,8 +27,17 @@
 --               given to another recipe makes the way cheaper. Then the way is tried without each of its
 --               recipes. That is not proof of the cheapest way, but it seldom misses it (tests\professions.lua).
 --               Last its steps are made fewer (tidy), for at most a hundredth of its cost in all
---   kept        till the skill, the recipes, NyoTrades' figures, what the trainers say or the recipes in the
---               bags change (ns.skill_plan); nothing of it is saved
+--   trust       in the choice alone a sale counts by how surely it comes: the trust of the deals (NyoTrades'
+--               ns.lot_trust), first of a lot that fits the player's share of a day's sales; a good one in full, a
+--               lower one as vendor + trust * (net - vendor). The figures shown count it in full. A step whose own
+--               lot is trusted less than that has the way chosen once more with its item's sales by that lot's
+--               trust, under the rule trust_maybe at the vendor's price (trusted_path)
+--   own choice  a step given to another recipe by the player (state.skill_own, for the session): only that one
+--               serves these points, the rest of the way is chosen around it; let go once the skill is past them
+--   advice      what to do with a step's pieces (list, try, vendor: ns.skill_advice) is said beside the figures and
+--               never counted in them; what may sell without enough sales to count stands apart for it (.chance)
+--   kept        till the skill, the recipes, NyoTrades' figures, what the trainers say, the recipes in the
+--               bags or what is held of a product change (ns.skill_plan); nothing of it is saved
 local _, ns = ...
 -- (WoW Forever's window alone: on another game this file leaves at once, should a client load it despite
 -- its .toc line; Retail\Probe.lua counts such loads)
@@ -59,15 +68,10 @@ local WIDE = 50
 -- at, the grey end's share of what is before it
 local LEAST_STRETCH, TAIL = 10, .1
 
--- the chance that a making gives skill at a skill, by the thresholds {yellow, grey}
-function ns.skill_chance(fact, skill)
-    if skill < fact.yellow then
-        return 1
-    elseif skill >= fact.grey then
-        return 0
-    end
-    return (fact.grey - skill) / (fact.grey - fact.yellow)
-end
+-- the chance that a making gives skill at a skill, the makings a point takes, a sum of makings as whole ones: the
+-- main addon's, whose tracker reckons by the same (NyoTrades\Tracker.lua)
+ns.skill_chance = nt.skill_chance
+local makings_at, whole = nt.skill_makings_at, nt.whole_makings
 
 -- the chance at the character's own skill, as the way counts it and the bar of a recipe shows it (SkillPage.lua):
 -- of a learned recipe the thresholds' where the game's color says one is neither sure nor gone and they agree,
@@ -86,8 +90,9 @@ end
 -- at, by a trainer visited, else an item that teaches it, else the tables; not known: a stretch before yellow),
 -- yellow, green, grey (where each begins; green by the names' own rule, ns.fact_color), right (its right end),
 -- chance (ns.own_chance), color (the difficulty the name's color goes by)}; nil without a skill or thresholds
--- that rise
-function ns.skill_ranges(recipe, skill)
+-- that rise. ahead: the skill is one the way leads to, not the character's: the game's color says nothing of it,
+-- the thresholds do
+function ns.skill_ranges(recipe, skill, ahead)
     local fact = ns.recipe_fact(recipe.id)
     if not (skill and fact and fact.yellow and fact.grey > fact.yellow) then
         return nil
@@ -103,21 +108,11 @@ function ns.skill_ranges(recipe, skill)
     learn = trained and trained.rank or learn or fact.learn or yellow - max(LEAST_STRETCH, floor((grey - yellow) / 2))
     local left = min(yellow, max(1, learn))
     local color = ns.fact_color(fact, skill)
-    if recipe.learned then
+    if recipe.learned and not ahead then
         color = recipe.skill and recipe.difficulty or 3
     end
-    return {left = left, yellow = yellow, green = green, grey = grey, right = grey + max(1, ceil((grey - left) * TAIL)), chance = ns.own_chance(recipe, fact, skill), color = color}
-end
-
--- the makings a point takes on average (only where the recipe gives any there)
-local function makings_at(one, skill, own)
-    return 1 / ((skill == own and one.now or ns.skill_chance(one, skill)) * one.ups)
-end
-
--- a sum of makings as a step has it: whole (a hair less, so that a sum that is whole but for its rounding
--- stays it)
-local function whole(sum)
-    return sum > 0 and max(1, ceil(sum - 1e-6)) or 0
+    return {left = left, yellow = yellow, green = green, grey = grey, right = grey + max(1, ceil((grey - left) * TAIL)),
+        chance = ahead and ns.skill_chance(fact, skill) or ns.own_chance(recipe, fact, skill), color = color}
 end
 
 -- The recipes as the choosing takes them: {one, base (what a making costs with its pieces to the vendor), yield,
@@ -126,9 +121,10 @@ end
 -- counted), points and needs (one not learned: where it is worth a look, the makings there)}; and per point
 -- those worth a look, at[skill], with the makings the point takes of each, need[skill], and the least each can
 -- cost there, least[skill]. Left out is one that costs more there with every piece sold than a learned one with
--- all its pieces to the vendor: no way gets cheaper by it.
+-- all its pieces to the vendor: no way gets cheaper by it. At a point the player gave to a recipe
+-- (input.only[skill]) that one alone.
 local function weighed(input, last, work)
-    local own, goods, all = input.skill, {}, {}
+    local own, only, goods, all = input.skill, input.only, {}, {}
     local at, need, least, most = {}, {}, {}, {}
     for skill = own, last do
         at[skill], need[skill], least[skill], most[skill] = {}, {}, {}, NOTHING
@@ -138,7 +134,7 @@ local function weighed(input, last, work)
             from = max(one.from, own), last = min(one.last, last), uses = 0,
             points = one.learn and {} or nil, needs = one.learn and {} or nil}
         if one.sale and one.item and one.sale > one.vendor then
-            goods[one.item] = goods[one.item] or {cap = floor(one.sold or 0), gain = one.sale - one.vendor, made = 0}
+            goods[one.item] = goods[one.item] or {cap = floor(one.sold or 0), gain = (one.sale - one.vendor) * (one.weight or 1), made = 0}
             info.goods = goods[one.item]
         end
         all[i] = info
@@ -147,7 +143,7 @@ local function weighed(input, last, work)
             for skill = info.from, info.last do
                 -- (makings_at's, written out: these two loops are most of the work)
                 local cost = dear * ceil((skill == own and makings_at(one, skill, own) or skill < yellow and sure or span / (grey - skill)) - 1e-6)
-                if cost < most[skill] then
+                if cost < most[skill] and (not only or not only[skill] or only[skill] == one) then
                     most[skill] = cost
                 end
             end
@@ -161,7 +157,7 @@ local function weighed(input, last, work)
         for skill = info.from, info.last do
             local makings = skill == own and makings_at(one, skill, own) or skill < yellow and sure or span / (grey - skill)
             local cost = cheapest * makings
-            if cost <= most[skill] then
+            if cost <= most[skill] and (not only or not only[skill] or only[skill] == one) then
                 local list = at[skill]
                 list[#list + 1] = info
                 need[skill][#list] = makings
@@ -180,10 +176,11 @@ end
 -- The last tidying of a way: fewer steps for (nearly) the same. A step's points all go to the recipe of the step
 -- beside it, or two steps of one recipe come together, what is between them before or after; the cheapest change
 -- first, each reckoned in whole makings, with the sales and the learned prices, as walk does. All of them raise
--- the total to the limit at most; one that raises nothing is always taken. who and mine: who serves each point
+-- the total to the limit at most; one that raises nothing is always taken. No points go to a recipe whose sale
+-- is trusted less (one.weight) than that of the one they are taken from. who and mine: who serves each point
 -- and the makings it takes, changed here; total: what the way costs; all: the recipes, their goods' pieces
--- counted
-local function tidy(who, mine, own, last, limit, total, all, work)
+-- counted; only: the points the player gave to a recipe, which stay with it
+local function tidy(who, mine, own, last, limit, total, all, work, only)
     local runs = {}
     for _, info in ipairs(all) do
         info.runs, info.more, info.steps = 0, 0, 0
@@ -269,6 +266,11 @@ local function tidy(who, mine, own, last, limit, total, all, work)
             if run.from < run.info.from or run.last > run.info.last then
                 return nil
             end
+            for skill = run.from, only and run.last or 0 do
+                if only[skill] and only[skill] ~= run.info.one then
+                    return nil
+                end
+            end
         end
         local count, sum = 0, 0
         local function add(info, made, steps)
@@ -313,6 +315,9 @@ local function tidy(who, mine, own, last, limit, total, all, work)
     while true do
         local least, i_least, j_least, give_least, after_least
         local function try(i, j, give, after)
+            if give and (give.one.weight or 1) < (runs[i].info.one.weight or 1) then
+                return
+            end
             change(i, j, give, after)
             local sum = raises()
             if sum and (not least or sum < least) then
@@ -377,7 +382,7 @@ end
 -- below: whole makings a step, a day's sales of an item once at what a sale brings and the rest at the
 -- vendor's price, what is learned paid once. work: counts the steps taken (work.steps)
 local function choose(input, last, work)
-    local own = input.skill
+    local own, only = input.skill, input.only
     local all, at, need, least, goods = weighed(input, last, work)
     -- the way as it stands: who serves a point, the makings it takes; what it costs
     local who, mine, total = {}, {}, 0
@@ -419,7 +424,7 @@ local function choose(input, last, work)
                     local info, makings, added
                     if i > n then
                         info = i == n + 1 and lower or i == n + 2 and upper or nil
-                        if info and info ~= now and skill >= info.from and skill <= info.last then
+                        if info and info ~= now and skill >= info.from and skill <= info.last and (not only or not only[skill] or only[skill] == info.one) then
                             local left, right = info == lower and head or 0, info == upper and above or 0
                             makings = makings_at(info.one, skill, own)
                             added = whole(left + makings + right) - whole(left) - whole(right)
@@ -618,7 +623,7 @@ local function choose(input, last, work)
     for _ = 1, PASSES do
         counted(true)
         local allowed = max(LEAST, TIDY * math.abs(total))
-        tidy(who, mine, own, last, total + allowed, total, all, work)
+        tidy(who, mine, own, last, total + allowed, total, all, work, only)
         counted(true)
         if not pass(true, nil, allowed) then
             break
@@ -654,8 +659,8 @@ end
 
 -- The figures along the way of one choosing (who serves each point to last), as ns.skill_path returns them
 local function walk(input, who, last, work)
-    local own = input.skill
-    local out = {steps = {}, total = 0, reach = own}
+    local own, only = input.skill, input.only
+    local out = {steps = {}, total = 0, judged = 0, reach = own}
     local step, learned, left = nil, {}, {}
     for skill = own, last do
         local one = who[skill]
@@ -669,6 +674,7 @@ local function walk(input, who, last, work)
             out.steps[#out.steps + 1] = step
         end
         step.points, step.to, step.sum = step.points + 1, skill + 1, step.sum + makings_at(one, skill, own)
+        step.own = step.own or only ~= nil and only[skill] ~= nil or nil
         out.reach = skill + 1
         work.steps = work.steps + 1
     end
@@ -682,10 +688,13 @@ local function walk(input, who, last, work)
             local room = left[made.item] or floor(made.sold or 0)
             sold = min(pieces, room)
             left[made.item], one.limited = room - sold, pieces > room
+            -- (the lot to be sold: with what the steps before this one make of the item)
+            one.sold, one.lot = sold, floor(made.sold or 0) - room + sold
         end
         one.returned = sold > 0 and sold * made.sale + (pieces - sold) * made.vendor or pieces * made.vendor
         one.cost = one.makings * made.cost - one.returned + (one.learn and one.learn.cost or 0)
         out.total = out.total + one.cost
+        out.judged = out.judged + one.cost + (sold > 0 and sold * (made.sale - made.vendor) * (1 - (made.weight or 1)) or 0)
     end
     out.gap = out.reach < input.most and out.reach or nil
     return out
@@ -703,15 +712,72 @@ end
 -- The cheapest way. input: {skill, most, candidates = {{from, last (the first and last skill it gives any at),
 -- yellow, grey, now (its chance at the skill the character has, nil: the thresholds'), ups, cost, yield, item,
 -- sale (what a piece sold brings, nil: none counted), vendor (what a vendor pays for one), sold (a day),
--- learn ({cost, …}, nil: learned)}}}. Returns {steps, total, reach (the skill it leads to), gap (the skill
+-- learn ({cost, …}, nil: learned), weight (the share of a sale the choice counts, nil: all of it)}}, own ({{one,
+-- from, to}}: the points the player gave to one of the candidates; one that is none of them is passed over)}.
+-- Returns {steps, total, judged (the total as the choice counts the sales), reach (the skill it leads to), gap (the skill
 -- nothing serves any more, nil: it leads to the maximum), inner (the steps the working out took)}. A step:
 -- {one, from, to, points, makings, learn (at its first step alone), returned (what the pieces give back),
--- cost (its materials less that, and what learning costs), limited (more pieces than sell a day)}
+-- cost (its materials less that, and what learning costs), limited (more pieces than sell a day), sold (the pieces
+-- counted as sold, nil: none can be), lot (those and what the steps before make of the item to be sold), own (true: points of it are the player's choice)}
 function ns.skill_path(input)
+    input.only = nil
+    if input.own and #input.own > 0 then
+        local among = {}
+        for _, one in ipairs(input.candidates) do
+            among[one] = true
+        end
+        input.only = {}
+        for _, range in ipairs(input.own) do
+            for skill = max(range.from, input.skill), among[range.one] and min(range.to, range.one.last + 1, input.most) - 1 or 0 do
+                input.only[skill] = skill >= range.one.from and range.one or nil
+            end
+        end
+    end
     local work, last = {steps = 0}, reach_of(input)
     local way = walk(input, choose(input, last, work), last, work)
     way.inner = work.steps
     return way
+end
+
+-- Between how many makings a step mostly takes where a point of it is not sure: the fewest it is done with in at
+-- least LOW of all cases, and in at least HIGH; exactly, making by making, from how likely each skill is by then
+-- (a making that gives skill moves on by the recipe's points; done past the step's last one). The makings the
+-- step counts, an average, always lie within. nil: every point sure, both the same, or not told within MOST_MAKINGS
+local LOW, HIGH, MOST_MAKINGS = .1, .9, 5000
+function ns.skill_spread(step, own)
+    local one, from, last = step.one, step.from, step.to - 1
+    local chance, share, sure = {}, {}, true
+    for skill = from, last do
+        chance[skill] = skill == own and one.now or ns.skill_chance(one, skill)
+        share[skill], sure = 0, sure and chance[skill] >= 1
+    end
+    if sure then
+        return nil
+    end
+    share[from] = 1
+    local done, low = 0, nil
+    for makings = 1, MOST_MAKINGS do
+        -- (from the last skill down: what moves on is not moved twice)
+        for skill = last, from, -1 do
+            local moved, to = share[skill] * chance[skill], skill + one.ups
+            share[skill] = share[skill] - moved
+            if to > last then
+                done = done + moved
+            else
+                share[to] = share[to] + moved
+            end
+        end
+        -- (a hair less, for the sums' rounding)
+        low = low or done >= LOW - 1e-9 and makings or nil
+        if done >= HIGH - 1e-9 then
+            low = min(low, step.makings)
+            local high = max(makings, step.makings)
+            if low < high then
+                return low, high
+            end
+            return nil
+        end
+    end
 end
 
 -- (the items the game has not told of yet, whose price at a vendor or name came to be asked: once one comes,
@@ -727,7 +793,8 @@ function ns.skill_failed(id)
     return failed[id] == true
 end
 
--- what a vendor pays for an item (0: nothing, or not known) and whether it binds when picked up
+-- what a vendor pays for an item (0: nothing, or not known) and whether it binds when picked up; third value:
+-- the game has not told of it yet
 local function item_facts(id)
     local get = C_Item and C_Item.GetItemInfo or GetItemInfo
     if failed[id] or type(get) ~= 'function' then
@@ -740,10 +807,11 @@ local function item_facts(id)
     end)
     if not ok or not name then
         missing[id] = true
-        return 0, false
+        return 0, false, true
     end
     return type(pays) == 'number' and pays > 0 and pays or 0, bind == BIND_PICKUP
 end
+ns.item_facts = item_facts
 
 -- how many of an item the bags hold (the bank does not count: a recipe is learned from the bags)
 local function carried(id)
@@ -753,7 +821,7 @@ local function carried(id)
 end
 
 -- How a recipe not learned can be, the one rule of "Skill up" and "Learn" (Learn.lua) both: {cost, from (the
--- skill it can be learned at), how ('trainer', 'ah', 'bags'),
+-- skill it can be learned at), how ('trainer', 'ah', 'vendor', 'bags'),
 -- item, trained (a trainer's fact: ns.trainer_finder)}, the cheapest way; nil for none, second value then:
 -- whether its skill or its price is what is not known (a level too low or an ability asked is known, and is
 -- none) while it could be learned below the maximum at all: by a skill that is known, an item's or a
@@ -778,9 +846,9 @@ function ns.learning(fact, trained, most)
         if asked and carried(item) > 0 then
             offer(0, asked, 'bags', item)
         elseif asked and not failed[item] then
-            local price, grey = ns.teaching_price(item)
+            local price, grey, _, vendor = ns.teaching_price(item)
             if price and not grey then
-                offer(price, asked, 'ah', item)
+                offer(price, asked, vendor and 'vendor' or 'ah', item)
             end
         end
     end
@@ -792,7 +860,7 @@ function ns.learning(fact, trained, most)
 end
 
 -- a recipe's makings: what the materials of one cost to buy, and those {item, units, unit (what one unit counts
--- for), unsold (no price to buy it at: the unit is what making it costs)}; nil without a cost. Third value: the game has not said what it needs yet; fourth: it makes an item,
+-- for), unsold (no price to buy it at: the unit is what making it costs), vendor (true: at a vendor's known price, all or some)}; nil without a cost. Third value: the game has not said what it needs yet; fourth: it makes an item,
 -- but NyoTrades has no row of it
 local function making(recipe, craft)
     local materials = {}
@@ -804,7 +872,7 @@ local function making(recipe, craft)
             if not cost then
                 return nil
             end
-            sum, materials[i] = (sum or 0) + cost, {reagent[1], reagent[2], unit = cost / reagent[2], unsold = not reagent.cost or nil}
+            sum, materials[i] = (sum or 0) + cost, {reagent[1], reagent[2], unit = cost / reagent[2], unsold = not reagent.cost or nil, vendor = reagent.at_vendor}
         end
         return sum, materials
     end
@@ -815,14 +883,15 @@ local function making(recipe, craft)
     end
     local sum = 0
     for i, need in ipairs(needs) do
-        local cost = nt.craft_material_cost(need[1], need[2])
+        local cost, _, _, vendor = nt.craft_material_cost(need[1], need[2])
         if not cost then
             return nil
         end
-        sum, materials[i] = sum + cost, {need[1], need[2], unit = cost / need[2]}
+        sum, materials[i] = sum + cost, {need[1], need[2], unit = cost / need[2], vendor = vendor}
     end
     return sum, materials
 end
+ns.making = making
 
 -- whether a recipe is one with a cooldown, ready or not (the head of this file); its ID is its spell's
 function ns.has_cooldown(id)
@@ -880,6 +949,13 @@ function ns.skill_candidates(skill, crafts, most)
                     one.vendor, one.bound = item_facts(craft.item)
                     if craft.sells and craft.brings and craft.yield > 0 and not one.bound then
                         one.sale = craft.brings / craft.yield
+                        -- (the price it is to be listed at, for its trust)
+                        one.key, one.sell = craft.item_key, craft.sell or one.sale
+                    elseif not craft.sells and craft.brings and craft.yield > 0 and not one.bound then
+                        -- (a price, but too few sales to count one: for the advice alone, ns.skill_advice; nothing
+                        -- the way is found by reads it)
+                        local net = craft.brings / craft.yield
+                        one.chance = {key = craft.item_key, sell = craft.sell or net, net = net}
                     end
                 end
                 out[#out + 1] = one
@@ -944,18 +1020,307 @@ local function figure(crafts)
     end
     return sum
 end
+ns.crafts_figure = figure
+
+-- The trust of so many pieces of what a candidate makes, sold at the price the way counts: trust, its verdict, what
+-- speaks against it (NyoTrades' ns.lot_trust: "Earn" and the deals judge by the same); nil where no sale counts.
+-- Worked out once a lot and candidate, which a way worked out anew has anew
+local function trust_of(one, pieces)
+    pieces = floor(pieces + .5)
+    if pieces < 1 or not (one.sell and one.sale > one.vendor and nt.lot_trust) then
+        return nil
+    end
+    one.lots = one.lots or {}
+    local lot = one.lots[pieces]
+    if not lot then
+        lot = {nt.lot_trust(one.key, one.item, one.sell, pieces)}
+        one.lots[pieces] = lot
+    end
+    return lot[1], lot[2], lot[3]
+end
+
+-- the share of a sale's gain the choice counts by its trust
+local function weight_of(trust, verdict)
+    return (not trust or verdict == 'good') and 1 or trust / 100
+end
+
+-- What the player gave to other recipes in the profession shown (state.skill_own[its line]: {{recipe, from, to,
+-- was (the recipe that served these points)}}), those the skill is past let go, and as words
+local function own_choices(level)
+    local own, words = ns.state.skill_own and ns.state.skill_own[ns.open_line()] or {}, {}
+    for i = #own, 1, -1 do
+        if level and own[i].to <= level then
+            table.remove(own, i)
+        else
+            words[#words + 1] = own[i].recipe .. ':' .. own[i].from .. '-' .. own[i].to
+        end
+    end
+    return own, concat(words, ',')
+end
+
+-- An alternative of a step of the way taken for it (one of ns.skill_others'), or, where it is the recipe the player
+-- took one for, that choice taken back. The way is worked out anew by the next drawing
+function ns.skill_take(step, other)
+    local line, kept, was = ns.open_line(), {}, nil
+    if not line then
+        return
+    end
+    ns.state.skill_own = ns.state.skill_own or {}
+    for _, choice in ipairs(ns.state.skill_own[line] or {}) do
+        if choice.to > step.from and choice.from < step.to then
+            was = was or choice.was
+        else
+            kept[#kept + 1] = choice
+        end
+    end
+    was = was or step.one.recipe.id
+    if other.one.recipe.id ~= was then
+        kept[#kept + 1] = {recipe = other.one.recipe.id, from = step.from, to = other.to, was = was}
+    end
+    ns.state.skill_own[line] = kept
+end
+
+-- The other recipes for a step's points, MOST_OTHERS at most, by the step's own points: {{one, from, to (less than
+-- the step's: it serves only their first part), points, makings, cost (as a step's, its price where the way learns
+-- it nowhere else), total (what all the step's points cost with it, the rest by the step's own recipe), per (a point), learn (nil: known by then), trust, verdict, risks (nil: no sale counts), saves
+-- (what it costs less than the step for as many points; below 0: more)}}, .left (the one cheaper on paper alone:
+-- its sale is what the choice does not count in full), .safer (the first whose sale is not risky, for all the
+-- points). Those not risky first, by what the choice counts. The recipe the player took another for and .left are
+-- always among them. One pass over the candidates; kept with the step (SkillPage.lua)
+local MOST_OTHERS = 3
+function ns.skill_others(plan, at)
+    local step = plan.steps[at]
+    local sold, learned, known = {}, {}, {}
+    for i, other in ipairs(plan.steps) do
+        if i ~= at then
+            local one = other.one
+            learned[one], known[one] = true, known[one] or i < at
+            if one.item then
+                sold[one.item] = (sold[one.item] or 0) + (other.sold or 0)
+            end
+        end
+    end
+    -- (what the player took this one for, and where: a step can begin before that, where another point went to it too)
+    local was, was_from
+    for _, choice in ipairs(step.own and own_choices(plan.level) or {}) do
+        if not was and choice.to > step.from and choice.from < step.to then
+            was, was_from = choice.was, max(choice.from, step.from)
+        end
+    end
+    local all, out = {}, {}
+    for _, one in ipairs(plan.candidates) do
+        local from = one.recipe.id == was and one.from > step.from and was_from or step.from
+        if one ~= step.one and one.from <= from and one.last >= from then
+            local to, sum = min(step.to, one.last + 1), 0
+            for skill = from, to - 1 do
+                sum = sum + makings_at(one, skill, plan.level)
+            end
+            local other = {one = one, from = from, to = to, points = to - from, makings = whole(sum), learn = not known[one] and one.learn or nil}
+            local pieces, lot = other.makings * one.yield, 0
+            if one.sale and one.sale > one.vendor then
+                lot = min(pieces, max(0, floor(one.sold or 0) - (sold[one.item] or 0)))
+            end
+            other.cost = other.makings * one.cost - pieces * one.vendor - (lot > 0 and lot * (one.sale - one.vendor) or 0)
+                + (one.learn and not learned[one] and one.learn.cost or 0)
+            if lot > 0 then
+                other.trust, other.verdict, other.risks = trust_of(one, lot + (sold[one.item] or 0))
+            end
+            -- (all the step's points: those it does not serve by the step's own recipe, whose price stays to be paid)
+            other.total = other.cost
+            if other.points < step.points then
+                local mine, front, back = step.one, 0, 0
+                for skill = step.from, from - 1 do
+                    front = front + makings_at(mine, skill, plan.level)
+                end
+                for skill = to, step.to - 1 do
+                    back = back + makings_at(mine, skill, plan.level)
+                end
+                local makings = whole(front) + whole(back)
+                local left = min(makings * mine.yield, max(0, (step.sold or 0) - (mine.item == one.item and lot or 0)))
+                other.total = other.cost + makings * (mine.cost - mine.yield * mine.vendor) - (left > 0 and left * (mine.sale - mine.vendor) or 0)
+                    + (step.learn and step.learn.cost or 0)
+            end
+            other.per = other.cost / other.points
+            other.judged = other.per + (lot > 0 and lot * (one.sale - one.vendor) * (1 - weight_of(other.trust, other.verdict)) or 0) / other.points
+            other.saves = (step.cost / step.points - other.per) * other.points
+            all[#all + 1] = other
+        end
+    end
+    table.sort(all, function(a, b)
+        if (a.to == step.to) ~= (b.to == step.to) then
+            return a.to == step.to
+        elseif (a.verdict == 'skip') ~= (b.verdict == 'skip') then
+            return b.verdict == 'skip'
+        elseif a.judged ~= b.judged then
+            return a.judged < b.judged
+        end
+        return a.one.recipe.id < b.one.recipe.id
+    end)
+    local fixed = {}
+    for _, other in ipairs(all) do
+        if other.one.recipe.id == was then
+            fixed[other] = true
+        end
+        if other.trust and other.verdict ~= 'good' and other.saves >= 1 and other.to == step.to and not (out.left and out.left.saves >= other.saves) then
+            out.left = other
+        end
+        if not out.safer and other.verdict ~= 'skip' and other.to == step.to then
+            out.safer = other
+        end
+    end
+    if out.left then
+        fixed[out.left] = true
+    end
+    local room = MOST_OTHERS
+    for _ in pairs(fixed) do
+        room = room - 1
+    end
+    for _, other in ipairs(all) do
+        if fixed[other] or room > 0 then
+            out[#out + 1], room = other, room - (fixed[other] and 0 or 1)
+        end
+    end
+    return out
+end
+
+-- The way chosen by how surely the sales come (the head of this file: trust, own choice), each step given its .trust,
+-- .verdict and .risks (nil: no sale counts). The candidates keep the weights the way was chosen by (Learn.lua). First
+-- each item counts by the lot that fits the player's share of a day (a larger one is never trusted more). Searched
+-- again only where a step's own lot is trusted less than its item was counted by, and it is not the player's
+-- choice: the item counts by that lot then, a risky one at the vendor's price. The last of the SEARCHES counts the
+-- items no way has used yet by all that sell a day, so none takes the place of one let go for a sale not looked at
+local SEARCHES = 3
+local function sure_weight(trust, verdict)
+    return verdict == 'skip' and 0 or weight_of(trust, verdict)
+end
+local function trusted_path(input)
+    local share = nt.DEAL_RULES.made_share
+    for _, one in ipairs(input.candidates) do
+        local trust, verdict = trust_of(one, max(1, one.yield, floor((one.sold or 0) * share)))
+        one.weight = weight_of(trust, verdict)
+    end
+    local used, path = {}, nil
+    for search = 1, SEARCHES do
+        path = ns.skill_path(input)
+        local less, bites = {}, false
+        for _, step in ipairs(path.steps) do
+            if (step.sold or 0) > 0 then
+                local one = step.one
+                step.trust, step.verdict, step.risks = trust_of(one, step.lot)
+                used[one.item] = true
+                local weight = sure_weight(step.trust, step.verdict)
+                if not step.own and weight < one.weight then
+                    less[one.item], bites = min(less[one.item] or 1, weight), true
+                end
+            end
+        end
+        if not bites or search == SEARCHES then
+            break
+        end
+        for _, one in ipairs(input.candidates) do
+            if one.item and less[one.item] then
+                one.weight = min(one.weight, less[one.item])
+            elseif one.item and search == SEARCHES - 1 and not used[one.item] then
+                local trust, verdict = trust_of(one, floor(one.sold or 0))
+                one.weight = min(one.weight, sure_weight(trust, verdict))
+            end
+        end
+    end
+    return path
+end
+
+-- What to do with the pieces a step makes: advice beside its figures, which nothing of the way goes by. nil: none (no
+-- item, or neither a vendor nor a sale brings anything), else {kind, units, price (a piece), hours (nil: none can be
+-- suggested, NyoTrades' ns.sell_hours), rest (the pieces for the vendor), chance ({gain, trust, verdict})}. kind:
+--   'list'    the step counts a sale that is not a risky one: those pieces to the auction house, at the price their
+--             trust was judged at
+--   'try'     no sale counted, but one brings more than the vendor pays, after the cut and one posting's deposit:
+--             as many as the player's share of what sells in the hours, one at least (the longest where none are
+--             suggested), where their trust is not a risky one
+--   'vendor'  all to the vendor; with .chance where only the trust speaks against the auction house, whether the
+--             step counts the sale or not
+-- Where a vendor pays nothing no piece is sent to him: tried also at a risky trust, and no rest named. None too with
+-- a NyoTrades that lacks what this asks of it (an older one)
+function ns.skill_advice(step)
+    local one = step.one
+    local pieces, pays = floor(step.makings * one.yield + 1e-6), one.vendor > 0
+    if not one.item or pieces < 1 or not (nt.sell_hours and nt.posting_deposit and nt.lot_trust and nt.DURATION_HOURS) then
+        return nil
+    end
+    local longest = nt.DURATION_HOURS[#nt.DURATION_HOURS]
+    -- (what a piece sold brings over the vendor, net: after the cut)
+    local function over(key, net)
+        return net - nt.posting_deposit(key, pays and one.vendor or nil) - one.vendor
+    end
+    if (step.sold or 0) > 0 then
+        local units = min(pieces, max(1, floor(step.sold + .5)))
+        local risky, possible = step.verdict == 'skip', nil
+        if risky then
+            local gain = over(one.key, one.sale)
+            possible = gain > 0 and {gain = units * gain, trust = step.trust, verdict = step.verdict} or nil
+            if pays then
+                return {kind = 'vendor', chance = possible}
+            end
+        end
+        local hours = nt.sell_hours(one.key, one.sell, units)
+        return {kind = risky and 'try' or 'list', units = units, price = one.sell, hours = hours or risky and longest or nil, rest = pays and pieces - units or 0, chance = possible}
+    end
+    local chance = one.chance
+    local gain = chance and (one.sold or 0) > 0 and over(chance.key, chance.net) or 0
+    if gain > 0 then
+        local function lot(hours)
+            return min(pieces, max(1, floor(one.sold * nt.DEAL_RULES.made_share * hours / 24)))
+        end
+        local hours = nt.sell_hours(chance.key, chance.sell, lot(longest)) or longest
+        local units = lot(hours)
+        local trust, verdict = nt.lot_trust(chance.key, one.item, chance.sell, units)
+        local possible = {gain = units * gain, trust = trust, verdict = verdict}
+        if verdict ~= 'skip' or not pays then
+            return {kind = 'try', units = units, price = chance.sell, hours = hours, rest = pays and pieces - units or 0, chance = possible}
+        end
+        return {kind = 'vendor', chance = possible}
+    end
+    return pays and {kind = 'vendor'} or nil
+end
+
+-- What is held of each product that sells (or may: the advice), in the bags, the bank, up at the auction house or
+-- bought and not sold yet, as words: its trust counts that to the lot (NyoTrades' ns.held_of), so the way is worked
+-- out anew with it. Asked anew only once one of those moved. (Those that sell or get a .chance the advice can use:
+-- ns.skill_candidates. Whether one is bound is not asked, the game would have to say it of every product; such a one
+-- has no price at the auction house)
+local held_said, held_stamp, held_crafts
+local function held_words(crafts)
+    local stamp = concat({ns.skill_stamp(), tostring(nt.auctions_version and nt.auctions_version()), tostring(nt.bank_version and nt.bank_version()),
+        tostring(nt.ledger_version and nt.ledger_version()), figure(crafts)}, ':')
+    if held_said and held_stamp == stamp and held_crafts == crafts then
+        return held_said
+    end
+    local out = {}
+    for _, craft in ipairs(crafts) do
+        if (craft.sells or (craft.sold or 0) > 0) and craft.brings and craft.item and craft.yield > 0 and nt.held_of then
+            local listed, held = nt.held_of(craft.item_key, craft.item)
+            for _, tier in ipairs(listed or {}) do
+                held = held .. '/' .. tier[1] .. 'x' .. tier[2]
+            end
+            out[#out + 1] = held
+        end
+    end
+    held_said, held_stamp, held_crafts = concat(out, ','), stamp, crafts
+    return held_said
+end
 
 -- The way of the profession shown, kept: ns.skill_path's, with .state (nil: there is one; 'max'; 'no_data': no AH
 -- prices; 'none': nothing gives skill; 'gap': nothing with a known cost does at this very skill; 'wait': the
 -- game has not told enough to say, or NyoTrades has not read the profession yet), .level, .most, .left_out, .visit,
--- .candidates (what it was chosen from: Learn.lua)
+-- .candidates (what it was chosen from: Learn.lua), .own (the player's choices in it, as ns.skill_path takes them), .low and .high (its first step's: ns.skill_spread)
 function ns.skill_plan()
     local recipes = ns.recipes()
     local now = ns.profession()
     local crafts = nt.crafts and nt.crafts(true) or {}
     local made = nt.prices_made and nt.prices_made()
-    local key = concat({tostring(ns.open_line()), tostring(now.level), tostring(now.most), tostring(made), tostring(nt.live_version and nt.live_version()),
-        tostring(nt.crafts_version and nt.crafts_version()), figure(crafts), ns.trainer_stamp(), ns.owned_words(recipes)}, '|')
+    local choices, chosen = own_choices(now.level)
+    local key = concat({chosen, tostring(ns.open_line()), tostring(now.level), tostring(now.most), tostring(made), tostring(nt.live_version and nt.live_version()),
+        tostring(nt.crafts_version and nt.crafts_version()), tostring(nt.vendor_version and nt.vendor_version()), figure(crafts), ns.trainer_stamp(), ns.owned_words(recipes), held_words(crafts)}, '|')
     if kept and kept_key == key and kept_recipes == recipes and (pending == nil or pending == ns.draw_turn) then
         return kept
     end
@@ -981,18 +1346,29 @@ function ns.skill_plan()
         plan.state = 'wait'
         return plan
     end
-    local path = ns.skill_path({skill = now.level, most = now.most, candidates = candidates})
+    plan.own = {}
+    for _, choice in ipairs(choices) do
+        for _, one in ipairs(candidates) do
+            if one.recipe.id == choice.recipe then
+                plan.own[#plan.own + 1] = {one = one, from = choice.from, to = choice.to}
+            end
+        end
+    end
+    local path = trusted_path({skill = now.level, most = now.most, candidates = candidates, own = plan.own})
     for name, value in pairs(path) do
         plan[name] = value
     end
     if #plan.steps == 0 then
         plan.state = said.unknown and 'wait' or said.gives and 'gap' or 'none'
+    else
+        plan.low, plan.high = ns.skill_spread(plan.steps[1], now.level)
     end
     return plan
 end
 
 -- What a step's makings need, by a drawing's counter (List.lua, ns.counter): {{item, need, bags, bank, buy
--- (missing), price (what those cost, in whole copper; nil: none to buy it at)}}, own (what the material held that
+-- (missing), price (what those cost, in whole copper; nil: none to buy it at), vendor (true: a vendor has them, all
+-- or some, for less than the house)}}, own (what the material held that
 -- it uses up counts for, by the unit of one making), spend (the prices and what learning it costs). A price is of
 -- all the units missing at once, up the listings as NyoTrades reads them (the cheap ones may not last for so
 -- many: so it can be more than the way counts, which goes by one making); where nothing of it is read, by the
@@ -1000,7 +1376,51 @@ end
 local function bought(item, units)
     local reading = nt.live and nt.craft_material_cost and nt.live(tostring(item))
     if reading and reading.tiers and reading.tiers[1] then
-        return (nt.craft_material_cost(item, units))
+        local cost, _, _, vendor = nt.craft_material_cost(item, units)
+        return cost, vendor
+    end
+end
+-- (the same for "Earn", which asks for many counts of one material (Earn.lua): what there is of it to buy, once, as
+-- NyoTrades' chain_buying takes it, which prices units up it and says how many are not to be had: the reading's
+-- tiers, else the unit of one making and how many the prices' data has listed (none, where a reading saw none); a
+-- vendor's goods without an end; vendor: his known price, NyoTrades\Vendors.lua)
+function ns.material_offer(material)
+    local key = tostring(material[1])
+    local asks = nt.vendor_cost and nt.vendor_cost(material[1])
+    local reading = nt.live and nt.live(key)
+    if reading and reading.tiers and reading.tiers[1] then
+        return {tiers = reading.tiers, vendor = asks}
+    end
+    local e = nt.price and nt.price(key)
+    if e and e.market then
+        return {source = 'data', price = material.unit, listed = reading and 0 or e.units, vendor = asks}
+    end
+    return {source = 'vendor', price = material.unit, vendor = asks}
+end
+-- What is held once the steps before one of the way (steps[at]) are done, as a counter for ns.skill_shopping: what
+-- they use up is gone, from the bags first, in their order, and what they make lies in the bags. For the first
+-- step the counter itself
+function ns.skill_counter(steps, at, count)
+    if at <= 1 then
+        return count
+    end
+    return function(id)
+        local bags, bank = count(id)
+        for i = 1, at - 1 do
+            local one, makings = steps[i].one, steps[i].makings
+            for _, material in ipairs(one.materials) do
+                if material[1] == id then
+                    local used = material[2] * makings
+                    local taken = min(bags, used)
+                    bags, bank = bags - taken, max(0, bank - (used - taken))
+                end
+            end
+            if one.item == id then
+                -- (a yield can be a middle: whole pieces)
+                bags = bags + floor(makings * one.yield)
+            end
+        end
+        return bags, bank
     end
 end
 function ns.skill_shopping(step, count)
@@ -1009,11 +1429,18 @@ function ns.skill_shopping(step, count)
         local need = material[2] * step.makings
         local bags, bank = count(material[1])
         local held = min(need, bags + bank)
-        local price
+        local price, vendor
         if not material.unsold then
-            price = floor((need > held and bought(material[1], need - held) or (need - held) * material.unit) + .5)
+            local cost
+            if need > held then
+                cost, vendor = bought(material[1], need - held)
+                if not cost then
+                    cost, vendor = (need - held) * material.unit, material.vendor
+                end
+            end
+            price = floor((cost or 0) + .5)
         end
-        out[i] = {item = material[1], need = need, bags = bags, bank = bank, buy = need - held, price = price}
+        out[i] = {item = material[1], need = need, bags = bags, bank = bank, buy = need - held, price = price, vendor = vendor}
         out.own, out.spend = out.own + held * material.unit, out.spend + (price or 0)
     end
     return out

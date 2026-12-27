@@ -7,7 +7,8 @@
 -- (Window\Detail.lua) say it (ns.chain_words, ns.chain_lines, ns.chain_shop).
 --
 -- Prices as Crafts.lua has them: the lowest of a live reading, else the data's market, else a vendor's
--- guessed (what a vendor pays times VENDOR_TIMES). Where a live reading has tiers, units are bought up
+-- guessed (what a vendor pays times VENDOR_TIMES). Where a vendor's own price is known and his stock has no
+-- limit (Vendors.lua), nothing is bought dearer than there: the listings under it first, the rest from him. Where a live reading has tiers, units are bought up
 -- its tiers, and one chain's units of an item are bought up them together (what one step took is not
 -- there for the next): the chain's cost is its shopping list's. Never more than is listed: what is
 -- missing is counted at the dearest tier (a guess), said, and such a chain is no tip. The data says how
@@ -153,22 +154,27 @@ local function makers()
 end
 
 -- What can be bought of an item: {source ('live', 'data', 'vendor'), price (of one, the lowest), tiers
--- (live), listed (units listed; nil: not known)}; nil when nothing says a price
+-- (live), listed (units listed; nil: not known), vendor (what a vendor asks for one, known, without a limit;
+-- the house's price stays beside it: what one brings sold), guess (true: the vendor's price is guessed)}; nil
+-- when nothing says a price
 local function offer(walk, id)
     local o = walk.offers[id]
     if o == nil then
         local key = tostring(id)
         local reading = ns.live and ns.live(key)
+        local vendor = ns.vendor_cost(id)
         if reading and reading.tiers[1] then
-            o = {source = 'live', price = reading.tiers[1][1], tiers = reading.tiers, listed = reading.units}
+            o = {source = 'live', price = reading.tiers[1][1], tiers = reading.tiers, listed = reading.units, vendor = vendor}
         else
             local e = ns.price and ns.price(key)
             if e and e.market then
                 -- (a reading of nothing listed: a full scan did not see it; nothing to buy now)
-                o = {source = 'data', price = e.market, listed = reading and 0 or e.units}
+                o = {source = 'data', price = e.market, listed = reading and 0 or e.units, vendor = vendor}
+            elseif vendor then
+                o = {source = 'vendor', price = vendor, vendor = vendor}
             else
                 local pays = vendor_pays(id)
-                o = pays and {source = 'vendor', price = pays * VENDOR_TIMES} or false
+                o = pays and {source = 'vendor', price = pays * VENDOR_TIMES, guess = true} or false
             end
         end
         walk.offers[id] = o
@@ -177,9 +183,27 @@ local function offer(walk, id)
 end
 
 -- What m units cost bought after `after` units of the same chain were (up the tiers where there are
--- some), and how many of them are not to be had (counted at the dearest price listed: a guess)
+-- some), and how many of them are not to be had (counted at the dearest price listed: a guess). Third value:
+-- how many of them a vendor sells (o.vendor: those the house does not have for less; then none is missing)
 local function buying(o, m, after)
     after = after or 0
+    if o.vendor then
+        local cost, got, skip = 0, 0, after
+        for i = 1, o.tiers and #o.tiers or o.source == 'data' and 1 or 0 do
+            local price, there = o.price, o.listed or math.huge
+            if o.tiers then
+                price, there = o.tiers[i][1], o.tiers[i][2]
+            end
+            if price >= o.vendor or m - got <= SMALL then
+                break
+            end
+            local gone = min(skip, there)
+            local take = min(there - gone, m - got)
+            skip, cost, got = skip - gone, cost + take * price, got + take
+        end
+        local rest = m - got > SMALL and m - got or 0
+        return cost + rest * o.vendor, 0, rest
+    end
     if o.tiers then
         local cost, got, skip = 0, 0, after
         for _, tier in ipairs(o.tiers) do
@@ -198,16 +222,16 @@ local function buying(o, m, after)
         end
         local short = m - got
         if short > SMALL then
-            return cost + short * o.tiers[#o.tiers][1], short
+            return cost + short * o.tiers[#o.tiers][1], short, 0
         end
-        return cost, 0
+        return cost, 0, 0
     end
     local short = 0
     if o.source ~= 'vendor' and o.listed then
         local there = max(0, o.listed - after)
         short = m - there > SMALL and m - there or 0
     end
-    return o.price * m, short
+    return o.price * m, short, 0
 end
 -- (Crafts.lua: what a making's units of a material cost up a live reading's tiers, the same walk)
 ns.chain_buying = buying
@@ -216,7 +240,7 @@ ns.chain_buying = buying
 -- data lists; all of a vendor's (and of an item with no price)
 local function flat(walk, id)
     local o = offer(walk, id)
-    if not o or o.source == 'vendor' then
+    if not o or o.source == 'vendor' or o.vendor and o.price >= o.vendor then
         return math.huge
     elseif o.tiers then
         return o.tiers[1][2]
@@ -257,7 +281,9 @@ local function bag_value(walk, id, h)
     end
     local net = sell_net(walk, id)
     if net then
-        return net * h, 'market'
+        -- (no more than a vendor asks for it: it is had for that again)
+        local o = offer(walk, id)
+        return min(net, o and o.vendor or net) * h, 'market'
     end
     local pays = vendor_pays(id)
     if pays then
@@ -363,8 +389,10 @@ solve = function(walk, st, id, n, made, path)
         if after > 0 and after + m > flat(walk, id) then
             walk.impure = walk.impure + 1
         end
-        local cost, short = buying(o, m, after)
-        node.buy = {cost = cost, short = short, source = o.source, listed = o.listed}
+        local cost, short, at_vendor = buying(o, m, after)
+        -- (sure: read just now, or all of it a vendor's known price)
+        node.buy = {cost = cost, short = short, source = o.source, listed = o.listed, vendor = at_vendor > 0 or nil, guess = o.guess,
+            sure = o.source == 'live' or m - at_vendor <= SMALL}
     end
     -- (making: by a recipe known, not past STEPS makings, none that takes what is on the way here)
     local list = made < STEPS and walk.makers[id]
@@ -410,11 +438,11 @@ solve = function(walk, st, id, n, made, path)
     if best and better(best, buy) then
         -- (the saving is against the price to buy: not read just now, it is "probably")
         node.way, node.cost, node.short = 'make', best.cost, best.short
-        node.maybe = best.maybe or buy ~= nil and buy.source ~= 'live'
+        node.maybe = best.maybe or buy ~= nil and not buy.sure
         node.buys = best.buys
         st.left, st.left_bags, st.taken = best_st.left, best_st.left_bags, best_st.taken
     elseif buy then
-        node.way, node.cost, node.short, node.maybe = 'buy', buy.cost, buy.short, buy.source ~= 'live'
+        node.way, node.cost, node.short, node.maybe = 'buy', buy.cost, buy.short, not buy.sure
         node.buys[id] = m
         st.taken[id] = after + m
     else
@@ -435,14 +463,14 @@ solve = function(walk, st, id, n, made, path)
 end
 
 -- The walk of one ns.crafts: the recipes known, and what was looked up of prices and materials (each
--- once). Kept for the next walks too (none of it hangs on the bags), until a price is read or comes anew,
+-- once). Kept for the next walks too (none of it hangs on the bags), until a price is read or comes anew (a vendor's too),
 -- the recipes are read, or SHARED_SECONDS pass (a reading ages without a new one).
 local shared, shared_key
 function ns.chain_walk()
     local list = makers()
     local made = ns.prices_made and ns.prices_made()
     local key = tostring(ns.live_version and ns.live_version() or 0) .. ':' .. tostring(made) .. ':' .. tostring(index_key)
-        .. ':' .. floor(GetTime() / SHARED_SECONDS)
+        .. ':' .. ns.vendor_version() .. ':' .. floor(GetTime() / SHARED_SECONDS)
     if not shared or shared_key ~= key then
         shared, shared_key = {offers = {}, sells = {}, memo = {}}, key
         for step = 1, STEPS do
@@ -464,7 +492,7 @@ local function each_node(parts, f, depth)
 end
 
 -- What to buy for one making in all: {{id, units, cost (up the tiers, all the chain's units together),
--- short, listed}}, the dearest first; what it costs together; and the makings the listings (and the
+-- short, listed, vendor (true: of a vendor, all or some)}}, the dearest first; what it costs together; and the makings the listings (and the
 -- bags, counting them) allow (nil when no listing says how many there are)
 local function shopping(walk, parts, bags)
     local buys, need, order = {}, {}, {}
@@ -484,11 +512,12 @@ local function shopping(walk, parts, bags)
         local units = buys[id] or 0
         local o = offer(walk, id)
         if units > SMALL and o then
-            local cost, short = buying(o, units, 0)
-            list[#list + 1] = {id = id, units = units, cost = cost, short = short, listed = o.listed}
+            local cost, short, at_vendor = buying(o, units, 0)
+            list[#list + 1] = {id = id, units = units, cost = cost, short = short, listed = o.listed,
+                vendor = at_vendor > 0 or nil, all_vendor = at_vendor >= units - SMALL or nil}
             total = total + cost
         end
-        if need[id] > SMALL and o and o.listed and o.source ~= 'vendor' then
+        if need[id] > SMALL and o and o.listed and o.source ~= 'vendor' and not o.vendor then
             local times = floor((o.listed + (bags and walk.held[id] or 0)) / need[id] + SMALL)
             cap = cap and min(cap, times) or times
         end
@@ -529,7 +558,7 @@ local function build(row, walk, bags)
             end
         end
         chain.maybe = chain.maybe or node.maybe == true
-        chain.vendor = chain.vendor or node.way == 'buy' and node.buy.source == 'vendor'
+        chain.vendor = chain.vendor or node.way == 'buy' and node.buy.guess == true
     end)
     local bought
     chain.shop, bought, chain.cap = shopping(walk, chain.parts, bags)
@@ -737,7 +766,8 @@ function ns.chain_lines(row)
             local who = maker_name(node.make.recipe)
             value = who and format(L.CHAIN_D_MAKE_BY, who, money(node.make.cost or 0)) or format(L.CHAIN_D_MAKE, money(node.make.cost or 0))
         elseif node.way == 'buy' then
-            value = format(L.CHAIN_D_BUY, money(node.buy.cost)) .. (node.buy.short > SMALL and '  ' .. ORANGE .. L.CHAIN_D_SHORT .. '|r' or '')
+            value = format(L.CHAIN_D_BUY, money(node.buy.cost)) .. (node.buy.short > SMALL and '  ' .. ORANGE .. L.CHAIN_D_SHORT .. '|r'
+                or node.buy.vendor and '  ' .. GRAY .. L.W_VENDOR .. '|r' or '')
         elseif node.way == 'bags' then
             value = GRAY .. (node.bag_cost and format(L.CHAIN_D_BAGS, money(node.bag_cost)) or L.CHAIN_D_BAGS_NONE) .. '|r'
         else
@@ -757,7 +787,8 @@ function ns.chain_lines(row)
     add(HEADING .. L.CHAIN_D_SHOP .. '|r', '')
     for _, item in ipairs(with.shop) do
         add(units_text(item.units) .. 'x ' .. name_of(item.id), money(item.cost)
-            .. (item.short > SMALL and '  ' .. ORANGE .. format(L.CHAIN_D_ONLY, units_text(max(0, item.units - item.short))) .. '|r' or ''))
+            .. (item.short > SMALL and '  ' .. ORANGE .. format(L.CHAIN_D_ONLY, units_text(max(0, item.units - item.short))) .. '|r'
+                or item.vendor and '  ' .. GRAY .. L.W_VENDOR .. '|r' or ''))
     end
     if #with.shop == 0 then
         add(GRAY .. L.CHAIN_D_SHOP_NONE .. '|r', '')
@@ -768,7 +799,7 @@ function ns.chain_lines(row)
 end
 
 -- The shopping list of a chain that is a tip, less what the bags hold, for the companion's list at the
--- right: {{id, units, cost, short}}; {} else
+-- right: {{id, units, cost, short, vendor}}; {} else
 function ns.chain_shop(row)
     local chain = row and row.chain
     return counts(chain) and bagged(row).shop or {}

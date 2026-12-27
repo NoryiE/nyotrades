@@ -24,8 +24,9 @@
 --           clicked, from NyoTrades' data: a few sentences, the price's curve with its level and a cost line,
 --           the daily inflow and outflow, a few figures. A material line under the mouse is lit faintly, the
 --           one whose market is shown a little more.
--- The head's row (Extras.lua, ns.build_rubrics) puts the page "Skill up" (SkillPage.lua) in the columns' place
--- and back, and "Learn" the recipes not learned in the learned ones' (state.rubric, ns.rubric_set).
+-- The head's row (Extras.lua, ns.build_rubrics) puts the page "Skill up" (SkillPage.lua), "Earn"
+-- (EarnPage.lua) or "Balance" (BalancePage.lua) in the columns' place and back, and "Learn" the recipes not
+-- learned in the learned ones' (state.rubric, ns.rubric_set).
 -- The three columns are one part (frame.body); in their place the overview page (Overview.lua) when the
 -- game's window stands for that (List.lua, ns.page), the head then saying "Professions" without a bar.
 -- The profession tabs stand outside the right edge (Overview.lua).
@@ -269,6 +270,12 @@ local function build_list(frame)
         elseif state.rubric == 'skill' then
             ns.skill_scroll(frame, delta)
             return
+        elseif state.rubric == 'earn' then
+            ns.earn_scroll(frame, delta)
+            return
+        elseif state.rubric == 'balance' then
+            ns.balance_scroll(frame, delta)
+            return
         end
         state.first_row = state.first_row - delta * 3
         if frame.list then
@@ -414,15 +421,27 @@ local function build_recipe(frame)
     frame.recipe = recipe
 end
 
--- (what was drawn of NyoTrades' recipes and bank: a change of either draws anew, looked at once a second;
+-- (what was drawn of NyoTrades' recipes, bank and vendors: a change of one draws anew, looked at once a second;
 -- so too the market's words whose time is past: another day, another minute where they say an age)
-local drawn_crafts, drawn_bank
+local drawn_crafts, drawn_bank, drawn_vendors
 -- (SKILL_LINES_CHANGED: a profession learned, unlearned or its skill moved; the tabs and the overview.
 -- TRACKED_RECIPE_UPDATE: "Track recipe" as the game has it. PLAYER_LEVEL_UP: what can be learned now.
--- PLAYER_MONEY: the gold short on "Learn", drawn for there alone)
+-- PLAYER_MONEY: the gold short on "Learn" and "Earn", drawn for there alone)
 local EVENTS = {'TRADE_SKILL_LIST_UPDATE', 'TRADE_SKILL_DATA_SOURCE_CHANGED', 'BAG_UPDATE_DELAYED', 'NEW_RECIPE_LEARNED', 'GET_ITEM_INFO_RECEIVED',
     'SKILL_LINES_CHANGED', 'TRACKED_RECIPE_UPDATE', 'PLAYER_LEVEL_UP', 'PLAYER_MONEY'}
 local LIST_EVENTS = {TRADE_SKILL_LIST_UPDATE = true, TRADE_SKILL_DATA_SOURCE_CHANGED = true, NEW_RECIPE_LEARNED = true}
+
+-- whether something of the page shown is past its time with no event that says so
+local function page_due()
+    if state.rubric == 'skill' then
+        return false
+    elseif state.rubric == 'earn' then
+        return ns.earn_due()
+    elseif state.rubric == 'balance' then
+        return ns.balance_due()
+    end
+    return ns.market_stale()
+end
 
 function ns.build()
     if ns.frame then
@@ -465,6 +484,8 @@ function ns.build()
     build_recipe(frame)
     ns.build_market(frame, MARKET_LEFT, TOP + 4, RECIPE_HEIGHT)
     ns.build_skill(frame)
+    ns.build_earn(frame)
+    ns.build_balance(frame)
     ns.build_overview(frame)
     ns.build_tabs(frame)
     local version = text(frame, 'GameFontDisableSmall', 'RIGHT')
@@ -479,7 +500,7 @@ function ns.build()
         elseif event == 'GET_ITEM_INFO_RECEIVED' then
             ns.skill_news(event, id, success)
             ns.learn_news(id, success)
-        elseif event == 'PLAYER_MONEY' and state.rubric ~= 'learn' then
+        elseif event == 'PLAYER_MONEY' and state.rubric ~= 'learn' and state.rubric ~= 'earn' then
             return
         elseif event == 'SKILL_LINES_CHANGED' then
             -- (the spells may have moved under the secure button: Spells.lua)
@@ -493,7 +514,7 @@ function ns.build()
         if since >= 1 then
             since = 0
             if (nt.crafts_version and nt.crafts_version()) ~= drawn_crafts or (nt.bank_version and nt.bank_version()) ~= drawn_bank
-                or frame.page ~= 'overview' and state.rubric ~= 'skill' and ns.market_stale() then
+                or (nt.vendor_version and nt.vendor_version()) ~= drawn_vendors or frame.page ~= 'overview' and page_due() then
                 ns.redraw_soon()
             end
         end
@@ -678,11 +699,14 @@ function ns.draw()
     ns.draw_turn = (ns.draw_turn or 0) + 1
     drawn_crafts = nt.crafts_version and nt.crafts_version()
     drawn_bank = nt.bank_version and nt.bank_version()
+    drawn_vendors = nt.vendor_version and nt.vendor_version()
     -- (the page the game's window stands for now: the profession's columns, or the overview in their place)
     local page = ns.page()
-    -- (the window opened: "Craft" first; the overview between two professions leaves the choice as it is)
+    -- (the window opened: "Craft" first, or the page a click just asked it for (state.open_on: SkillPage.lua); the
+    -- overview between two professions leaves the choice as it is)
     if not frame.page then
-        state.rubric = 'craft'
+        local asked = state.open_on
+        state.rubric, state.open_on = asked and GetTime() - asked[2] < 5 and asked[1] or 'craft', nil
     end
     -- (another page, or the window opened: our dialog (a question about the page left) and the secure spell
     -- button go, the list is the one of the head's row again)
@@ -692,9 +716,12 @@ function ns.draw()
         ns.spell_button_hide()
     end
     frame.page = page
-    local skill = page ~= 'overview' and state.rubric == 'skill'
-    frame.body:SetShown(page ~= 'overview' and not skill)
+    local skill, earn = page ~= 'overview' and state.rubric == 'skill', page ~= 'overview' and state.rubric == 'earn'
+    local balance = page ~= 'overview' and state.rubric == 'balance'
+    frame.body:SetShown(page ~= 'overview' and not skill and not earn and not balance)
     frame.skill:SetShown(skill)
+    frame.earn:SetShown(earn)
+    frame.balance:SetShown(balance)
     frame.book:SetShown(page == 'overview')
     ns.draw_tabs(frame)
     ns.draw_rubrics(frame, page ~= 'overview')
@@ -709,9 +736,15 @@ function ns.draw()
         return
     end
     draw_head(frame)
-    if skill then
+    if skill or earn or balance then
         ns.market_let_go(frame)
-        ns.draw_skill(frame)
+        if skill then
+            ns.draw_skill(frame)
+        elseif earn then
+            ns.draw_earn(frame)
+        else
+            ns.draw_balance(frame)
+        end
         return
     end
     ns.draw_filters(frame)

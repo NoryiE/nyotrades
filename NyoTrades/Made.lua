@@ -35,12 +35,16 @@
 -- ("time@house;character;..."): the house's key as the journal writes it (Prices.lua's ns.house_key; "?"
 -- while not known). Lines written before that have none ("time;character;..."); the character after the
 -- time tells the two apart. The house is kept, not used yet.
+-- After the house, after another "@", the character's skill in the recipe's profession as the line was
+-- written ("time@house@skill;character;..."), where the recipe still gave points (skill_now): what a point
+-- cost is told from it. Lines without it read the same; versions from before it take it for a part of the
+-- house.
 -- For KEEP_DAYS days (as the ledger) and MOST lines at most, the oldest let go first.
 local _, ns = ...
 
 local ipairs, pairs, type, tonumber, tostring, floor, format, strmatch, gmatch, select, pcall, tremove, sort, next =
     ipairs, pairs, type, tonumber, tostring, floor, format, strmatch, gmatch, select, pcall, tremove, sort, next
-local concat = table.concat
+local concat, min, max, ceil = table.concat, min, max, ceil
 
 local KEEP_DAYS, MOST, DAY = 90, 3000, 86400
 local CONFIRM_SECONDS = 5 -- after a casting, how long the bags have to show it (an estimate of a slow settle)
@@ -89,9 +93,10 @@ local function item_name(id)
 end
 
 -- a line as a making: {at, who, recipe, item, units, price (nil: not known), reagents {{id, n, price}},
--- name, house (as written, "?" not known; nil: a line of before the houses)}; nil for anything else
+-- name, house (as written, "?" not known; nil: a line of before the houses), skill (nil: none noted)}; nil
+-- for anything else
 local function parse(line)
-    local text, house = type(line) == 'string' and line or '', nil
+    local text, house, skill = type(line) == 'string' and line or '', nil, nil
     local t, who, recipe, item, units, price, reagents, name = strmatch(text, '^(%d+);([^;]*);([^;]*);(%d+):(%d+):(%d+);([%d:,]+);(.*)$')
     if not t then
         t, house, who, recipe, item, units, price, reagents, name = strmatch(text,
@@ -99,6 +104,10 @@ local function parse(line)
     end
     if not t or tonumber(units) < 1 then
         return
+    end
+    local bare, level = strmatch(house or '', '^(.*)@(%d+)$')
+    if bare then
+        house, skill = bare, tonumber(level)
     end
     local list = {}
     for id, n, each in gmatch(reagents, '(%d+):(%d+):(%d+)') do
@@ -110,7 +119,7 @@ local function parse(line)
         return
     end
     return {at = tonumber(t), who = who, recipe = recipe, item = tonumber(item), units = tonumber(units),
-        price = tonumber(price) > 0 and tonumber(price) or nil, reagents = list, name = name, house = house}
+        price = tonumber(price) > 0 and tonumber(price) or nil, reagents = list, name = name, house = house, skill = skill}
 end
 ns.made_parse = parse
 
@@ -222,8 +231,8 @@ local function by_name()
 end
 
 -- The character's recipe a spell is, by its ID, else by one of its names: {key, item, ids (the product
--- first, then each material once), needs ([material] = units)}; nil for none, or for one whose product
--- is also a material
+-- first, then each material once), needs ([material] = units), most (of the product a making gives), profession (its name), difficulty (0-3, as
+-- Crafts.lua keeps it)}; nil for none, or for one whose product is also a material
 local function recipe_of(id, names)
     if not (ns.crafts_book and ns.crafts_parse) then
         return nil
@@ -250,7 +259,7 @@ local function recipe_of(id, names)
         end
         needs[reagent[1]] = (needs[reagent[1]] or 0) + reagent[2]
     end
-    return {key = key, item = recipe.item, ids = ids, needs = needs}
+    return {key = key, item = recipe.item, ids = ids, needs = needs, most = recipe.most, profession = recipe.profession, difficulty = recipe.difficulty}
 end
 
 -- what a spell's event says: the spell's ID (its last number) and every name in it
@@ -325,6 +334,25 @@ local function refresh_later()
     end
 end
 
+-- the character's skill in a recipe's profession now, without what adds to it, told by the profession's name;
+-- nil for a recipe that gives no point any more (grey: what is made of it is no cost of skilling), or where
+-- the client does not say
+local function skill_now(recipe)
+    if type(GetProfessions) ~= 'function' or type(GetProfessionInfo) ~= 'function' or (recipe.difficulty or 3) >= 3 then
+        return nil
+    end
+    local got = {pcall(GetProfessions)}
+    for i = 2, got[1] and 8 or 1 do
+        if got[i] then
+            local ok, name, _, level = pcall(GetProfessionInfo, got[i])
+            if ok and type(name) == 'string' and name == recipe.profession and type(level) == 'number' and level > 0 then
+                return floor(level)
+            end
+        end
+    end
+    return nil
+end
+
 local function write(s, made, used)
     local list, recipe = lines(), s.recipe
     local parts = {}
@@ -337,6 +365,8 @@ local function write(s, made, used)
     -- (the house it was made at, as the journal writes it; "?" while not known)
     local house = ns.house_key and ns.house_key()
     house = type(house) == 'string' and house ~= '' and (house:gsub('[;\r\n]', ',')) or '?'
+    local skill = skill_now(recipe)
+    house = skill and house .. '@' .. skill or house
     list[#list + 1] = format('%d@%s;%s;%s;%d:%d:%d;%s;%s', ns.now(), house, (me():gsub(';', ',')), (tostring(recipe.key):gsub(';', ',')), recipe.item,
         made, usual(recipe.item), concat(parts, ','), name and not strmatch(name, '[;\n]') and name or '')
     while #list > MOST do
@@ -350,15 +380,65 @@ local function write(s, made, used)
     refresh_later()
 end
 
+-- A making is written (made: units of its product, used: {{material, units}}; its note still the one of before):
+-- what it took and gave is taken out of the notes of the others that share an item with it, so that it is not
+-- taken for theirs too. Only that: of a material no more than the recipe needs for so many makings, for the rest of
+-- what is gone may be another's, whose product is not in the bags yet; and of what a note taken later has already
+-- without it (the two notes' difference), nothing again. But one with a product of its own that the bags show
+-- more of already is left as it is: that is a making of its own.
+local function renote(s, made, used)
+    local recipe = s.recipe
+    local makings = min(s.casts, max(1, ceil(made / max(1, recipe.most or 1))))
+    local change = {[recipe.item] = made}
+    for _, use in ipairs(used) do
+        change[use[1]] = -min(use[2], recipe.needs[use[1]] * makings)
+    end
+    for key, other in pairs(sessions) do
+        local shares = false
+        for _, id in ipairs(other.recipe.ids) do
+            shares = shares or change[id] ~= nil
+        end
+        if other ~= s and shares then
+            local now, item = counts(other.recipe.ids), other.recipe.item
+            if not now then
+                sessions[key] = nil
+            elseif item == recipe.item or now[item] <= other.before[item] then
+                for _, id in ipairs(other.recipe.ids) do
+                    local by = change[id]
+                    if by then
+                        local had = other.before[id] - s.before[id]
+                        had = by > 0 and max(0, min(by, had)) or by <= 0 and min(0, max(by, had))
+                        other.before[id] = other.before[id] + by - had
+                    end
+                end
+            end
+        end
+    end
+end
+
 -- the bags settled: every making waiting for them that they show (the product more, every material
 -- less than at the note) is written down as they show it, and noted anew from there. One where an item
 -- went the wrong way (a material more, the product less: looted, sent, sold meanwhile) is let go: what
--- changed cannot be told apart from the making.
+-- changed cannot be told apart from the making. Those of more items come first, and what one of them took is
+-- no other's (renote): of two recipes for one product, one's materials among the other's, only that is written.
 local function settle()
-    for key, s in pairs(sessions) do
-        local now = s.casts > 0 and counts(s.recipe.ids)
-        local item = s.recipe.item
+    local order = {}
+    for key in pairs(sessions) do
+        order[#order + 1] = key
+    end
+    sort(order, function(a, b)
+        local x, y = #sessions[a].recipe.ids, #sessions[b].recipe.ids
+        if x ~= y then
+            return x > y
+        end
+        return a < b
+    end)
+    for _, key in ipairs(order) do
+        local s = sessions[key]
+        -- (none: let go meanwhile, renote)
+        local now = s and s.casts > 0 and counts(s.recipe.ids)
         if now then
+            local item = s.recipe.item
             local used, all, wrong = {}, true, now[item] < s.before[item]
             for i = 2, #s.recipe.ids do
                 local id = s.recipe.ids[i]
@@ -369,6 +449,7 @@ local function settle()
                 sessions[key] = nil
             elseif all and now[item] > s.before[item] then
                 write(s, now[item] - s.before[item], used)
+                renote(s, now[item] - s.before[item], used)
                 s.before, s.casts, s.noted, s.wrote = now, 0, GetTime(), GetTime()
             end
         end

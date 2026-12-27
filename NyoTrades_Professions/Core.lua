@@ -28,6 +28,10 @@
 --   Skill.lua     the cheapest way to raise the skill: which recipe from which skill on, what to learn for it
 --   SkillPage.lua the page "Skill up" in the columns' place: the next step, its shopping, the way
 --   Learn.lua     the page "Learn": the groups and cells of the recipes not learned, and which one is worth it
+--   Earn.lua      what the learned recipes earn now: their groups, how many for a day, the suggestion
+--   EarnPage.lua  the page "Earn" in the columns' place: the suggestion with its shopping, the list
+--   Balance.lua   what the profession really brought in a period, by recipe, and what a skill point cost
+--   BalancePage.lua the page "Balance" in the columns' place: the sums, the skill's cost, the recipes
 --   Overview.lua  the window's other page, "Professions" (the game's overview page, ours), and the
 --                 profession tabs at its right edge
 --   Dialog.lua    our small dialogs over the window: a question to confirm (unlearning), a notice
@@ -58,9 +62,12 @@ ns.L = setmetatable({}, {__index = function(_, key) return key end})
 -- market's column shows (market_item, nil: the product) and the recipe it is of (market_recipe; Market.lua);
 -- whether the list shows the recipes not learned (unlearned: true while so, never saved; Groups.lua), and
 -- the slot chosen in the list not shown (other_slot, never saved); which part of the profession's page is
--- shown (rubric: 'craft', the three columns, 'skill', SkillPage.lua, or 'learn', the columns with the recipes
--- not learned, Learn.lua; never saved, 'craft' whenever the window opens)
-ns.state = {rubric = 'craft', selected = nil, first_row = 0, search = '', amount = 1, page = nil, makeable = nil, skill = nil, slot = nil,
+-- shown (rubric: 'craft', the three columns, 'skill', SkillPage.lua, 'learn', the columns with the recipes
+-- not learned, Learn.lua, 'earn', EarnPage.lua, or 'balance', BalancePage.lua; never saved, 'craft' whenever the
+-- window opens, but the page a click on NyoTrades' tracker asked for just before: open_on, {rubric, GetTime}), the recipe clicked on "Earn" (earn_pick, nil: its suggestion), the step clicked on
+-- "Skill up" (skill_pick: {recipe, from}, nil: the first), the recipes the player took for its steps (skill_own,
+-- by the profession's skill line, for the session: Skill.lua, ns.skill_take), and the period of "Balance" (balance_period: which of NyoTrades' three, 30 days at first; for the session)
+ns.state = {rubric = 'craft', balance_period = 2, selected = nil, first_row = 0, search = '', amount = 1, page = nil, makeable = nil, skill = nil, slot = nil,
     market_item = nil, market_recipe = nil, unlearned = nil, other_slot = nil}
 
 -- A function of the game's professions (C_TradeSkillUI), nil where this client has none of that name.

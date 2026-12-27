@@ -5,7 +5,8 @@
 --             plus or minus at its right end, and a click on it folds or unfolds the group
 --   the mark  right of the rows, while the list is longer than they show: how long it is, where one is
 --   the pages in the head: "Craft" (the three columns), "Skill up" (SkillPage.lua), "Learn" (the three columns
---             with the recipes not learned: Learn.lua); Forever's window alone
+--             with the recipes not learned: Learn.lua), "Earn" (EarnPage.lua), "Balance" (BalancePage.lua);
+--             Forever's window alone
 --   the foot  under the list: "Makeable", "Gives skill" (on: gold), the slot choice (a click the next slot, a
 --             right click all slots; shown where the profession makes things worn; on "Learn" it alone).
 --             Retail's foot: "Unlearned" alone, at its right end: a click swaps the
@@ -234,7 +235,8 @@ end
 -- Window\Frame.lua): icon and name, gold with a gold line under the one shown (state.rubric). left, y: where
 -- it starts from the head's left end, its middle; height: a tab's. (A page: its key, its name's text, its icon,
 -- one of NyoTrades' by its name or a file)
-local RUBRICS = {{'craft', 'TAB_CRAFT', 'crafts'}, {'skill', 'TAB_SKILL', 'learn'}, {'learn', 'TAB_LEARN', [[Interface\Icons\INV_Scroll_03]]}}
+local RUBRICS = {{'craft', 'TAB_CRAFT', 'crafts'}, {'skill', 'TAB_SKILL', 'learn'}, {'learn', 'TAB_LEARN', [[Interface\Icons\INV_Scroll_03]]},
+    {'earn', 'TAB_EARN', [[Interface\Icons\INV_Misc_Coin_02]]}, {'balance', 'TAB_BALANCE', [[Interface\Icons\INV_Misc_Note_01]]}}
 function ns.build_rubrics(frame, left, y, height)
     frame.rubrics = {}
     for i, one in ipairs(RUBRICS) do

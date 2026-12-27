@@ -29,6 +29,8 @@ PAUSE = 1.2  # seconds between requests
 TRIES = 6
 BUSY_WAIT = 10  # seconds after a 503 or 429 that names no wait, times the try
 MOST_WAIT = 60
+WAIT_STEP = 5  # seconds at most between two looks at stop() while it waits for a further try
+ANSWER_WAIT = 30  # seconds for an answer: a page is about 130 KB and comes in a second
 
 Known = namedtuple("Known", "market historical sold days vendor", defaults=(0,))
 
@@ -37,13 +39,29 @@ class Unavailable(Exception):
     pass
 
 
+class Stopped(Unavailable):
+    """the reading was given up because stop() said so, not for want of an answer"""
+
+
 def _get(path):
     request = urllib.request.Request(BASE + path, headers={"User-Agent": "ah-fetcher/1.0", "Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=120) as response:
+    with urllib.request.urlopen(request, timeout=ANSWER_WAIT) as response:
         return json.load(response)
 
 
-def _ask(path, get, sleep):
+def _wait(seconds, sleep, stop):
+    """the wait before a further try, in steps of WAIT_STEP: given up (Stopped) once stop(), asked before each
+    step and after the last, says so"""
+    while seconds > 0:
+        if stop():
+            raise Stopped
+        sleep(min(WAIT_STEP, seconds))
+        seconds -= WAIT_STEP
+    if stop():
+        raise Stopped
+
+
+def _ask(path, get, sleep, stop=lambda: False):
     for attempt in range(1, TRIES + 1):
         sleep(PAUSE)
         try:
@@ -52,28 +70,28 @@ def _ask(path, get, sleep):
             if error.code not in (429, 500, 502, 503, 504) or attempt == TRIES:
                 raise Unavailable(f"Forever AH: {error.code} for {path}") from error
             wait = error.headers.get("Retry-After") if error.headers else None
-            sleep(min(MOST_WAIT, int(wait) if wait and wait.isdigit() else BUSY_WAIT * attempt))
+            _wait(min(MOST_WAIT, int(wait) if wait and wait.isdigit() else BUSY_WAIT * attempt), sleep, stop)
         except (OSError, ValueError) as error:  # (no connection, a timeout, an answer that is not JSON)
             if attempt == TRIES:
                 raise Unavailable(f"Forever AH: {error} for {path}") from error
-            sleep(BUSY_WAIT * attempt)
+            _wait(BUSY_WAIT * attempt, sleep, stop)
 
 
-def house_key(region, house_id, get=_get, sleep=time.sleep):
+def house_key(region, house_id, get=_get, sleep=time.sleep, stop=lambda: False):
     """What Forever AH calls a house in its paths."""
-    for house in _ask("/houses", get, sleep):
+    for house in _ask("/houses", get, sleep, stop):
         if house.get("region") == region and house.get("house_id") == house_id and house.get("house_type") == "real":
             return house.get("house_key")
     raise Unavailable(f"Forever AH has no house {house_id} in {region}")
 
 
-def history(key, item, since, get=_get, sleep=time.sleep):
+def history(key, item, since, get=_get, sleep=time.sleep, stop=lambda: False):
     """An item's days in a house (by house_key) from the Unix time since on: [(day number, market,
     low, units)], the day number as the store's (Unix time / 86400). The market is Forever AH's
     "p10_unit", the price of the unit a tenth up the listings: near our own (the middle of the cheapest
     twentieth), a little over it where the cheap end is thin."""
     start = time.strftime("%Y-%m-%dT00:00:00Z", time.gmtime(since))
-    answer = _ask(f"/houses/{key}/items/{item}/history?resolution=day&from={start}", get, sleep)
+    answer = _ask(f"/houses/{key}/items/{item}/history?resolution=day&from={start}", get, sleep, stop)
     days = []
     for point in answer.get("points") or []:
         try:
@@ -86,13 +104,20 @@ def history(key, item, since, get=_get, sleep=time.sleep):
     return days
 
 
-def read(region, house_id, get=_get, sleep=time.sleep):
-    """{item ID as text: Known} of a house. Raises Unavailable when the list cannot be read whole."""
-    key = house_key(region, house_id, get, sleep)
-    known, offset, total = {}, 0, None
-    while total is None or offset < total:
-        page = _ask(f"/houses/{key}/market?limit={PAGE}&offset={offset}", get, sleep)
-        rows, total = page.get("rows") or [], page.get("total") or 0
+def read(region, house_id, get=_get, sleep=time.sleep, stop=lambda: False, part=None):
+    """{item ID as text: Known} of a house. Raises Unavailable when the list cannot be read whole, Stopped
+    once stop() says so (asked before each page and in the waits for a further try). part: a dict the
+    caller keeps, empty at first: what was read of the list so far ("key", "offset", "total", "known"),
+    from which a reading that was given up goes on when it is given again."""
+    part = {} if part is None else part
+    if "key" not in part:
+        part.update(key=house_key(region, house_id, get, sleep, stop), offset=0, total=None, known={})
+    key, known = part["key"], part["known"]
+    while part["total"] is None or part["offset"] < part["total"]:
+        if stop():
+            raise Stopped
+        page = _ask(f"/houses/{key}/market?limit={PAGE}&offset={part['offset']}", get, sleep, stop)
+        rows, part["total"] = page.get("rows") or [], page.get("total") or 0
         if not rows:
             break
         for row in rows:
@@ -105,5 +130,5 @@ def read(region, house_id, get=_get, sleep=time.sleep):
                     int(stats.get("days_seen") or 0),
                     int(item.get("sell_price") or 0),
                 )
-        offset += len(rows)
+        part["offset"] += len(rows)
     return known

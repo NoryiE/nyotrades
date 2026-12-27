@@ -252,11 +252,12 @@ end
 
 -- what is worked out once and kept a while: the items judged ([key] = {entry or false, reading, at}),
 -- the deals by key, the player's craft costs by item
--- (anew too when candidates were found: a full scan's walk makes deals without a reading, Live.lua)
+-- (anew too when candidates were found: a full scan's walk makes deals without a reading, Live.lua; or when what
+-- a vendor asks is another, Vendors.lua)
 local kept, kept_version, kept_gold, kept_till, kept_found = {}, nil, nil, 0, nil
 local deal_by, craft_by
 local function fresh()
-    local version, gold, now = ns.live_version(), GetMoney and GetMoney() or 0, GetTime()
+    local version, gold, now = ns.live_version() .. ':' .. ns.vendor_version(), GetMoney and GetMoney() or 0, GetTime()
     local found = ns.live_found and select(2, ns.live_found()) or 0
     if version ~= kept_version or gold ~= kept_gold or now >= kept_till or found ~= kept_found then
         kept, kept_version, kept_gold, kept_till, kept_found = {}, version, gold, now + KEEP, found
@@ -325,6 +326,13 @@ local function judge(key, id, reading)
     local up = ns.buyup_plan(reading.tiers, sell, sold, gold, {usual = usual, held = held, own = own, scan = reading.scan})
     local reset = ns.buyup_reset(reading.tiers, sell, sold, gold, {trusted = true, listed = reading.units, craft = craft_costs()[key],
         usual = usual, scan = reading.scan})
+    -- (none that buys at what a vendor asks or more, and no reset to a price at which he undercuts it)
+    if up and ns.vendor_beats(key, up.limit) then
+        up = nil
+    end
+    if reset and (ns.vendor_beats(key, reset.limit) or ns.vendor_beats(key, reset.price)) then
+        reset = nil
+    end
     if up or reset then
         return {key = key, id = id, up = up, reset = reset, deal = deal, sold = sold, by = by}
     end

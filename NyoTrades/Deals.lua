@@ -128,6 +128,10 @@ local RISING, RISING_UNITS, RISING_LEAST = 1.25, 5, .5
 -- what a level still falling takes (Level.lua; an estimate)
 local LEVEL_FACTOR = .8
 local HOUSE_SOLD, NO_SHARE = 3.65, .4
+-- the share of what sells a day that is the player's own of what they make: a lot so large fits, every unit over it
+-- takes from its trust (ns.lot_trust), and "Earn" of NyoTrades Professions counts as many for a day
+local MADE_SHARE = .25
+ns.DEAL_RULES.made_share = MADE_SHARE
 -- Trade Prince's figures (see the top): a posting's chance, and TSM's share on the rule's scale
 local POSTING_BASE, POSTING_SHARE, PRICE_UNDER, LOT, TWO_DAYS = 1.977, 1.112, -.218, -.741, .67
 local TSM_BASE, TSM_SLOPE, OLD_BASE, OLD_SLOPE, NEW_BASE, NEW_SLOPE = .088, .352, .065, .83, .230, .396
@@ -239,8 +243,9 @@ end
 
 -- The trust of a deal of units of an item to be listed at sell, 0 to 100, and what took something off
 -- it as a list of words (see the top). rest: what the rest of its listings ask; reading: what was read
--- of it live, if anything.
-local function trust_of(key, tsm, both, rest, sell, units, reading, sat, took, judged, ahead)
+-- of it live, if anything. a_day: what sells of it a day as the pages name it, for a lot made alone
+-- (ns.lot_trust; a deal has none): its size counts against MADE_SHARE of that, 'slow' goes by it.
+local function trust_of(key, tsm, both, rest, sell, units, reading, sat, took, judged, ahead, a_day)
     local taken, e = {}, ns.price(key)
     local doubt = 1
     local function take(word, factor)
@@ -256,16 +261,18 @@ local function trust_of(key, tsm, both, rest, sell, units, reading, sat, took, j
     if paid and sell > 0 and sell < paid then
         x = x + PRICE_UNDER * log(max(.25, sell / paid))
     end
-    local lot = sold and units / max(1, sold) or units
+    local pace, room = a_day or sold, a_day and a_day * MADE_SHARE or sold
+    local lot = room and units / max(1, room) or units
     if lot > 1 then
         x = x + LOT * log(lot)
     end
     local sells = 1 - (1 - logistic(x)) ^ TWO_DAYS
-    local slow = sold and sold < FEW_SOLD
+    local slow = pace and pace < FEW_SOLD
     if not sold then
         take('unknown', .8)
-    elseif slow then
-        take('slow', sold < 1 and .6 or .85)
+    end
+    if slow then
+        take('slow', pace < 1 and .6 or .85)
     end
     if tsm and not paid and not both then
         take('one', .8)
@@ -402,6 +409,9 @@ function ns.deal_outlook(ware)
         return 'unknown'
     elseif ware.sold < ns.rule.buy_sold then
         return 'slow'
+    elseif ns.vendor_beats(ware.key, ware.price) then
+        -- (no "buy" where a vendor sells it for as little: Vendors.lua)
+        return nil
     end
     return 'recover'
 end
@@ -428,6 +438,32 @@ function ns.held_of(key, id)
         held = max(held + (count and count(id) or 0) + (ns.bank_count and ns.bank_count(id) or 0), ns.ledger_open and ns.ledger_open(id) or 0)
     end
     return mine_up, held
+end
+
+-- The trust of units of an item the player makes, to be listed at sell (copper): the deals' own rule, so that
+-- a lot reads the same wherever it is judged: trust (0 to 100), its verdict ('good', 'maybe', 'skip') and what
+-- took something off it (as a deal's risks). Armor and weapons too: the gear list's rule (Gear.lua) judges a
+-- few pieces listed and knows no lot. What is held or up already counts to the lot, as for a deal. A lot made
+-- was no cheap listing and no offer of the fetcher: no hours it sat, no record. The rest is what its listings
+-- ask, the units ahead those read under sell (without a reading: not known). Its size is held against the
+-- player's share of what sells a day by the figure the pages name (ns.sold_a_day), not against all the house
+-- sells; without that figure every unit counts.
+function ns.lot_trust(key, id, sell, units)
+    local _, tsm, both = ns.check_price(key, id)
+    local reading, e = ns.live(key), ns.price(key)
+    local mine_up, held = ns.held_of(key, id)
+    local rest, ahead = e and e.market, nil
+    if reading then
+        rest, ahead = ns.rest_market(reading.tiers, 1) or rest, 0
+        for _, list in ipairs({reading.tiers, mine_up or {}}) do
+            for _, tier in ipairs(list) do
+                ahead = ahead + (tier[1] < sell and tier[2] or 0)
+            end
+        end
+    end
+    local a_day = ns.sold_a_day and ns.sold_a_day(key) or nil
+    local trust, risks = trust_of(key, tsm, both, rest or sell, sell, units + held, reading, nil, nil, nil, ahead, a_day)
+    return trust, trust >= ns.rule.trust_good and 'good' or trust >= ns.rule.trust_maybe and 'maybe' or 'skip', risks
 end
 
 -- A lot of tiers ({unit price, units}, cheapest first) to be sold at sell: the cheapest units that make
@@ -505,6 +541,18 @@ local function fit_market(offer)
         -- (an item a round found cheap, Live.lua: an offer only by its reading)
         return
     end
+    -- (what a vendor sells without a limit for as little or less is not bought here: only the listings under his
+    -- price, none: no deal; Vendors.lua)
+    local buyable, asks = #tiers, key == tostring(offer.id) and ns.vendor_cost(offer.id) or nil
+    for i, tier in ipairs(asks and tiers or {}) do
+        if tier[1] >= asks then
+            buyable = i - 1
+            break
+        end
+    end
+    if buyable == 0 then
+        return
+    end
     local asked = rest
     local most = tsm and tsm.sold and max(1, floor(tsm.sold * SALE_DAYS)) or huge
     local mine_up, held = ns.held_of(key, offer.id)
@@ -515,7 +563,7 @@ local function fit_market(offer)
     -- (with a reading the lot is fitted among all its listings: those after the lot under the price to
     -- sell at are no part of the deal, but they sell before its units and count to ahead; the data's
     -- offer knows only its lot)
-    local units, cost, limit, net, ahead, sell = ns.fit_lot(reading and reading.tiers or tiers, floor(min(rest, check)), most, huge, own, nil, nil, reading and #tiers or nil)
+    local units, cost, limit, net, ahead, sell = ns.fit_lot(reading and reading.tiers or tiers, floor(min(rest, check)), most, huge, own, nil, nil, buyable)
     local profit = units * net - cost
     if units == 0 or profit < MIN_PROFIT then
         return
@@ -601,7 +649,7 @@ local function all_deals()
     -- without a reading: Live.lua)
     local _, found = ns.live_found()
     if k and k.gold == gold and k.offers == offers and k.version == ns.live_version() and k.own == own_version() and k.found == found and k.bank == (ns.bank_version and ns.bank_version())
-        and GetTime() < k.till then
+        and k.vendors == ns.vendor_version() and GetTime() < k.till then
         return k.deals, k.why, k.top
     end
     local deals, checked, seen = {}, false, {}
@@ -652,7 +700,8 @@ local function all_deals()
     for i = 1, min(#deals, MOST) do
         top[i] = deals[i]
     end
-    k = {deals = deals, top = top, gold = gold, offers = offers, version = ns.live_version(), till = huge, own = own_version(), found = found, bank = ns.bank_version and ns.bank_version()}
+    k = {deals = deals, top = top, gold = gold, offers = offers, version = ns.live_version(), till = huge, own = own_version(), found = found, bank = ns.bank_version and ns.bank_version(),
+        vendors = ns.vendor_version()}
     for _, deal in ipairs(deals) do
         if deal.live then
             k.till = GetTime() + KEEP_LIVE

@@ -18,7 +18,8 @@
 -- (a live reading's, else the data's market), less the auction house's cut, less what its materials cost
 -- now (below). A material the auction house does not list is taken as a vendor's: what a vendor
 -- pays for it times VENDOR_TIMES, a guess (the game does not say what a vendor asks), and said as one.
--- A material with neither has no price, and the recipe no profit.
+-- A material with neither has no price, and the recipe no profit. Where a vendor's own price is known and his
+-- stock has no limit (Vendors.lua), no unit is counted dearer than that: no guess then, and said as a vendor's.
 --
 -- The price level (Level.lua) beside the price now. What an item's level carries at most (ceiling,
 -- below): the recent level where the level stands or moves, the level before a jump; nothing for a dip,
@@ -259,7 +260,7 @@ end
 local function at_house(row, i)
     local reagent = row.reagents[i]
     local part = ns.chain_counts and ns.chain_counts(row.chain) and row.chain.parts[i]
-    return reagent.price ~= nil and not reagent.vendor and not (part and part.way == 'make')
+    return reagent.price ~= nil and not reagent.vendor and not reagent.at_vendor and not (part and part.way == 'make')
 end
 
 -- What one unit of an item held brings sold, after the cut, reckoned as a recipe's product is (below):
@@ -283,11 +284,18 @@ local function sell_value(id, price, top)
     return net, net and 'market' or nil
 end
 
+-- the same of a material held: no more than a vendor asks for one without a limit (Vendors.lua), as it is had for
+-- that again; so holding a vendor's goods never speaks for selling them instead of making
+local function held_value(id, price, top)
+    local net, cost = sell_value(id, price, top), ns.vendor_cost(id)
+    return net and cost and min(net, cost) or net
+end
+
 -- The recipes of this character, each {key ("c" and the recipe), recipe, name, profession, learned,
 -- difficulty (0: a skill point for sure … 3: none), item (made), item_key, yield (units made, the middle),
 -- reagents {{id, units, price (of one, on average over the units of a making, nil when unknown), cost
--- (of those units), vendor (true: a guess by what a vendor pays), net (what one unit held brings sold,
--- after the cut: sell_value), unit (what the row counts one unit for: its price, or its share of the
+-- (of those units), vendor (true: a guess by what a vendor pays), at_vendor (true: some of them, or all, at a
+-- vendor's known price), net (what one unit held brings sold, after the cut: held_value), unit (what the row counts one unit for: its price, or its share of the
 -- chain's cost where the chain counts)}},
 -- unknown (how many reagents have no price), cost (of all reagents, nil with an unknown one), sell (the
 -- lowest price of the item now, nil when not listed), brings (of the units made, after the cut), profit
@@ -314,7 +322,7 @@ end
 -- the bank (ns.bank_version).
 -- (the professions' tab asks for it fresh; the start page, which only names a few to make, lets it
 -- be KEEP_LONG seconds old)
-local kept, kept_version, kept_at, kept_bank
+local kept, kept_version, kept_at, kept_bank, kept_vendors
 local bags_at -- when the bags last changed, while that has not been taken in
 local KEEP_LONG = 30
 local parsed, parsed_version
@@ -340,12 +348,14 @@ local vendor_of = {}
 
 -- What `units` of a material cost bought now, given its price now (nil: none) and its live reading (with
 -- tiers; false: none): up the reading's tiers (Chains.lua's walk), else the price times the units. Second
--- value: the units the reading lacks, counted at its dearest tier (0: none). nil without a price.
-local function buy_units(units, price, reading)
-    if price and reading then
-        return ns.chain_buying({tiers = reading.tiers}, units, 0)
+-- value: the units the reading lacks, counted at its dearest tier (0: none). nil without a price. Third value:
+-- the units counted at a vendor's known price (cost: ns.vendor_cost's, nil: none known), those the house does not
+-- have for less.
+local function buy_units(units, price, reading, cost)
+    if price and (reading or cost) then
+        return ns.chain_buying({source = 'data', price = price, tiers = reading and reading.tiers or nil, vendor = cost}, units, 0)
     end
-    return price and price * units or nil, 0
+    return price and price * units or nil, 0, 0
 end
 
 -- A product's price as a recipe's row reckons it, from its price now and what its level carries (top):
@@ -378,9 +388,10 @@ local function brings_of(sell, yield)
 end
 
 -- A material's price as a row counts it, from its price now (nil: none at the house): that, else a
--- vendor's guess (vendor true; false: no vendor either). nil without either.
-local function material_price(id, price)
+-- vendor's known one (cost), else a vendor's guess (vendor true; false: no vendor either). nil without any.
+local function material_price(id, price, cost)
     local vendor = nil
+    price = price or cost
     if not price then
         price = vendor_of[id]
         if not price then
@@ -408,13 +419,15 @@ end
 -- The same reckoning for one item, outside a pass of ns.crafts, by the same functions as the pass below
 -- (NyoTrades Professions' Retail window prices its quality tiers by these):
 --   material_cost(id, units)  cost, vendor (true: a vendor's guess), short (true: the reading lacked
---                             units), as a row's reagent: price now or a vendor's guess, up a live reading
+--                             units), at_vendor (true: some or all at a vendor's known price), as a row's
+--                             reagent: price now or a vendor's, up a live reading
 --   product_brings(id, yield) brings, sell, sell_now, on_usual, on_level, as a row's product
---   held_net(id)              what one unit held brings sold (sell_value, with its level's ceiling)
+--   held_net(id)              what one unit held brings sold (held_value, with its level's ceiling)
 local function material_cost(id, units)
-    local price, vendor = material_price(id, price_now(id))
-    local cost, short = buy_units(units, price, material_reading(id, price, vendor))
-    return cost, vendor, short > 0 or nil
+    local known = ns.vendor_cost(id)
+    local price, vendor = material_price(id, price_now(id), known)
+    local cost, short, at_vendor = buy_units(units, price, material_reading(id, price, vendor), known)
+    return cost, vendor, short > 0 or nil, at_vendor > 0 or nil
 end
 local function product_brings(id, yield)
     local _, top = level_top(id)
@@ -423,15 +436,15 @@ local function product_brings(id, yield)
 end
 local function held_net(id)
     local _, top = level_top(id)
-    return (sell_value(id, price_now(id), top))
+    return held_value(id, price_now(id), top)
 end
 local function crafts_now(fresh, known)
     if bags_at and GetTime() - bags_at >= BAG_SETTLE then
         kept, bags_at = nil, nil
     end
-    -- (what the bank holds, remembered anew: worked out anew at once; Bank.lua)
-    local bank = ns.bank_version and ns.bank_version() or 0
-    if kept and kept_version == version and kept_bank == bank and GetTime() - kept_at < (fresh and KEEP_SECONDS or KEEP_LONG) then
+    -- (what the bank holds, remembered anew, or what a vendor asks: worked out anew at once; Bank.lua, Vendors.lua)
+    local bank, vendors = ns.bank_version and ns.bank_version() or 0, ns.vendor_version()
+    if kept and kept_version == version and kept_bank == bank and kept_vendors == vendors and GetTime() - kept_at < (fresh and KEEP_SECONDS or KEEP_LONG) then
         return kept, #kept == 0 and 'norecipes' or nil
     end
     local rows = recipes()
@@ -465,13 +478,13 @@ local function crafts_now(fresh, known)
         end
         return got or nil
     end
-    -- (what one unit of a material held brings sold, once a time as its price: sell_value; nil without)
+    -- (what one unit of a material held brings sold, once a time as its price: held_value; nil without)
     local nets = {}
     local function net_of(id)
         local got = nets[id]
         if got == nil then
             local level = level_of(id)
-            got = sell_value(id, price_of(id), level and level.top) or false
+            got = held_value(id, price_of(id), level and level.top) or false
             nets[id] = got
         end
         return got or nil
@@ -481,7 +494,8 @@ local function crafts_now(fresh, known)
         for _, reagent in ipairs(row.reagents) do
             local id = reagent[1]
             local price
-            price, reagent.vendor = material_price(id, price_of(id))
+            local asks = ns.vendor_cost(id)
+            price, reagent.vendor = material_price(id, price_of(id), asks)
             -- (the units of one making bought up a live reading's tiers, as Chains.lua buys them: a unit or
             -- two cheap at the top do not make all of them cheap. Without a reading the data's market, a
             -- vendor's guess as it is. price: what one unit of them costs on average)
@@ -492,9 +506,9 @@ local function crafts_now(fresh, known)
             end
             -- (a reading that holds fewer units than one making needs: the missing ones are counted at its
             -- dearest tier, a guess; short, and no dear or cheap is said of it, below)
-            local short
-            reagent.cost, short = buy_units(reagent[2], price, reading)
-            reagent.short = short > 0 or nil
+            local short, at_vendor
+            reagent.cost, short, at_vendor = buy_units(reagent[2], price, reading, asks)
+            reagent.short, reagent.at_vendor = short > 0 or nil, at_vendor > 0 or nil
             reagent.price = reagent.cost and reagent.cost / reagent[2]
             reagent.net = net_of(id)
             if price then
@@ -611,7 +625,7 @@ local function crafts_now(fresh, known)
         -- (worked out with known prices only: not what the window is to show; the next asking works anew)
         kept = nil
     else
-        kept, kept_version, kept_at, kept_bank = rows, version, GetTime(), bank
+        kept, kept_version, kept_at, kept_bank, kept_vendors = rows, version, GetTime(), bank, vendors
     end
     return rows, #rows == 0 and 'norecipes' or nil
 end

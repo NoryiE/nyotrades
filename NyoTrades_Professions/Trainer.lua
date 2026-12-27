@@ -26,7 +26,7 @@ local _, ns = ...
 local nt = ns.nt
 local L = ns.L
 
-local type, pairs, ipairs, pcall, select, tonumber, tostring, format, floor, min = type, pairs, ipairs, pcall, select, tonumber, tostring, string.format, math.floor, math.min
+local type, pairs, ipairs, pcall, select, tonumber, tostring, format, floor, min, max = type, pairs, ipairs, pcall, select, tonumber, tostring, string.format, math.floor, math.min, math.max
 local strmatch, gmatch, strfind, concat, remove, sort = string.match, string.gmatch, string.find, table.concat, table.remove, table.sort
 
 local GRAY, GREEN, HEADING = nt.window_dash.GRAY, nt.window_dash.GREEN, nt.window_dash.HEADING
@@ -522,24 +522,40 @@ end
 -- alone, or at which nothing shows the item sells, however many ask it (GoodsTab.lua:201-234, 345); not one
 -- in a price jump now
 -- (ns.teaching_price: that price in copper and whether it is grey; nil without an offer, nil and nil and
--- true for an item bound when picked up. Skill.lua counts by it, item_price says it)
+-- true for an item bound when picked up. Skill.lua counts by it, item_price says it. Where a vendor was seen to
+-- sell it without a limit (NyoTrades\Vendors.lua) and nobody offers it for less, or only at a grey price: his
+-- price, and true as the fourth value; a bound one too. TradeSkillMaster's figure does not count here: it does
+-- not say whether his stock is limited, and a wrong "learn this" costs gold)
 function ns.teaching_price(id)
-    if ns.bound(id) then
-        return nil, nil, true
+    local asks, limited, from
+    if nt.vendor_buy then
+        asks, limited, from = nt.vendor_buy(id)
     end
-    local key = tostring(id)
-    local ware, reading = nt.ware_of(key), nt.live(key)
-    if not (ware and ware.price) or reading and reading.absent then
-        return nil
+    if limited or from ~= 'seen' then
+        asks = nil
     end
-    return ware.price, ware.lone and not ware.jump and true or false
+    local bound = ns.bound(id)
+    if not bound then
+        local key = tostring(id)
+        local ware, reading = nt.ware_of(key), nt.live(key)
+        if ware and ware.price and not (reading and reading.absent) then
+            local grey = ware.lone and not ware.jump and true or false
+            if not asks or not grey and ware.price < asks then
+                return ware.price, grey
+            end
+        end
+    end
+    if asks then
+        return asks, false, nil, true
+    end
+    return nil, nil, bound or nil
 end
 local function item_price(id)
-    local price, grey, bound = ns.teaching_price(id)
+    local price, grey, bound, vendor = ns.teaching_price(id)
     if not price then
         return bound and L.U_BOUND or L.U_AH_NONE
     end
-    local words = format(L.U_AH, nt.money(price))
+    local words = format(vendor and L.U_VENDOR or L.U_AH, nt.money(max(1, price)))
     return grey and GRAY .. words .. '|r' or words
 end
 

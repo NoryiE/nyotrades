@@ -59,6 +59,7 @@ local function redraw()
     if ns.watch_refresh then
         ns.watch_refresh()
     end
+    ns.tracker_refresh()
 end
 
 -- The bank this client has: 'tabs' (C_Bank), 'old' (the old containers) or nil, and its containers'

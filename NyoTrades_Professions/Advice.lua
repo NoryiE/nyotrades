@@ -79,7 +79,8 @@ local function reagent_of(craft, id)
 end
 
 -- A material line's cost of the making's units ("~" before a vendor's guess; grey "no price" without
--- one) and what to put after its name ("each 1s 95c" where it needs more than one); '' and '' without
+-- one) and what to put after its name ("each 1s 95c" where it needs more than one; "Vendor" in its place where
+-- some or all of it is a vendor's at his known price); '' and '' without
 -- NyoTrades' row
 function ns.material_cost(craft, id, units)
     local reagent = craft and reagent_of(craft, id)
@@ -89,6 +90,9 @@ function ns.material_cost(craft, id, units)
         return GRAY .. nt.L.WATCH_NO_PRICE .. '|r', ''
     end
     local cost = reagent.cost or reagent.price * units
+    if reagent.at_vendor then
+        return money(cost), '  ' .. GRAY .. nt.L.W_VENDOR .. '|r'
+    end
     return (reagent.vendor and '~' or '') .. money(cost), units > 1 and '  ' .. GRAY .. format(L.ADVICE_EACH, money(reagent.price)) .. '|r' or ''
 end
 
@@ -96,6 +100,13 @@ end
 -- canSkillUp and difficulty; 0 sure, 1 likely: a skill point is to be counted on)
 local function skill_of(recipe)
     return recipe and recipe.skill and recipe.difficulty <= 1
+end
+-- the verdict of a judgement as it is said of that recipe here, and its word ("Earn": Earn.lua)
+function ns.recipe_verdict(judge, recipe)
+    return nt.craft_verdict(judge, skill_of(recipe))
+end
+function ns.verdict_word(kind)
+    return L[WORD[kind]]
 end
 
 -- The judgement of a recipe chosen in words: its kind ('pays', 'unsold', 'sell_mats', 'skill', 'loses',
@@ -113,7 +124,7 @@ function ns.advice_words(craft, judge, recipe, told)
     end
     local brings, gap, held = money(judge.brings), judge.gap, judge.held
     -- (the kind by NyoTrades' one rule, which its start page and companion go by too: Crafts.lua)
-    local kind = nt.craft_verdict(judge, skill_of(recipe))
+    local kind = ns.recipe_verdict(judge, recipe)
     -- (the comparison: all to buy; one material held and nothing to buy, its count before its name, the
     -- verb by the count; several; some held, the rest to buy)
     if held == 0 then

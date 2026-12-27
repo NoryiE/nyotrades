@@ -267,6 +267,8 @@ local function lots_base()
             lot.made, lot.who, lot.recipe, lot.price_then = true, entry.who, entry.making.recipe, entry.making.price
             lot.need, lot.known, lot.bare, lot.worth, lot.missing = entry.need, floor(entry.known + 1e-6), entry.bare, entry.worth, entry.missing
             lot.inputs = entry.inputs
+            -- (the skill noted with it and its materials with their usual prices then: what a skill point cost)
+            lot.skill, lot.reagents = entry.making.skill, entry.making.reagents
             if lot.bare then
                 lot.certain_not = lot.certain_not or 'nocost'
             end
@@ -614,9 +616,39 @@ end
 -- sold in it), cost (of those, their materials' as far as known), got (after the cut), lost (deposits),
 -- profit (got less cost and lost: their share of the period's profit), bare (of the units sold, those of a cost known only in
 -- part), worth (what their materials of unknown cost would have brought sold as they were; nil: a
--- price not known), before (true: some sold were made before the period)}}
+-- price not known), before (true: some sold were made before the period), by ({[recipe, as its making's
+-- line has it] = the same figures of that recipe's lots alone, their worth not rounded, and its product's
+-- id and name (of its last making), left and left_cost (units not sold yet and held now, whenever made, and
+-- their materials' cost as far as known)}: NyoTrades Professions' page "Balance")}}
 -- A lot used in a making in the period is in its lots too (its row says what it was made into).
 local views, views_key, current = {}, nil, nil
+local function new_made()
+    return {units = 0, names = {}, kinds = 0, sold = 0, cost = 0, got = 0, lost = 0, profit = 0, bare = 0, worth = 0, before = false}
+end
+-- a made lot added to a period's made (since: the period's start; made: the lot's profit in it, nil: the lot
+-- has no part in it): what was made in the period, and what of the made sold in it
+local function add_made(m, lot, since, made)
+    if lot.at >= since then
+        m.units = m.units + lot.units
+        if not m.names[lot.name] then
+            m.names[lot.name], m.kinds = true, m.kinds + 1
+        end
+    end
+    for _, share in ipairs(lot.shares) do
+        if share.at >= since then
+            m.sold, m.cost, m.got = m.sold + share.n, m.cost + share.cost, m.got + share.gold
+            m.before = m.before or lot.at < since
+            if lot.bare then
+                m.bare = m.bare + share.n
+                m.worth = m.worth and lot.worth and m.worth + lot.worth * share.n / lot.units or nil
+            end
+        end
+    end
+    for _, x in ipairs(lot.losses) do
+        m.lost = m.lost + (x.at >= since and x.money or 0)
+    end
+    m.profit = m.profit + (made or 0)
+end
 local function period(days)
     lots_now()
     if views_key ~= states_key then
@@ -631,7 +663,8 @@ local function period(days)
     local v = {days = days, lots = {}, profit_of = {}, sales = 0, own_sales = 0, finished = 0, won = 0, profit = 0, cost = 0, hold = 0, unsure = 0, best = {},
         needs = {count = 0, cost = 0, bags = true, reagents = 0, made = 0, made_cost = 0, made_bags = true, made_bare = 0},
         held = {units = 0, value = 0, missing = 0, made = 0}, loss = {count = 0, sum = 0}, kept = {},
-        made = {units = 0, names = {}, kinds = 0, sold = 0, cost = 0, got = 0, lost = 0, profit = 0, bare = 0, worth = 0, before = false}}
+        made = new_made()}
+    v.made.by = {}
     v.totals = select(2, ns.ledger_rows(days))
     for _, t in ipairs(all.sales) do
         v.sales = v.sales + (t >= since and 1 or 0)
@@ -663,29 +696,18 @@ local function period(days)
             v.lots[#v.lots + 1], v.profit_of[lot] = lot, made
         end
         if lot.made then
-            -- (what was made in the period, and what of the made sold in it)
-            local m = v.made
-            if lot.at >= since then
-                m.units = m.units + lot.units
-                if not m.names[lot.name] then
-                    m.names[lot.name], m.kinds = true, m.kinds + 1
-                end
+            -- (and of its recipe alone: newest first, so its last making names it)
+            local by = v.made.by
+            local m = by[lot.recipe]
+            if not m then
+                m = new_made()
+                m.id, m.name, m.left, m.left_cost = lot.id, lot.name, 0, 0
+                by[lot.recipe] = m
             end
-            for _, share in ipairs(lot.shares) do
-                if share.at >= since then
-                    m.sold, m.cost, m.got = m.sold + share.n, m.cost + share.cost, m.got + share.gold
-                    m.before = m.before or lot.at < since
-                    if lot.bare then
-                        m.bare = m.bare + share.n
-                        m.worth = m.worth and lot.worth and m.worth + lot.worth * share.n / lot.units or nil
-                    end
-                end
-            end
-            for _, x in ipairs(lot.losses) do
-                m.lost = m.lost + (x.at >= since and x.money or 0)
-            end
-            if active then
-                m.profit = m.profit + made
+            add_made(v.made, lot, since, active and made)
+            add_made(m, lot, since, active and made)
+            if lot.left > 0 and not NOT_HELD[lot.state] then
+                m.left, m.left_cost = m.left + lot.left, m.left_cost + lot.left * lot.paid
             end
         end
         if lot.left == 0 and lot.used == 0 and lot.last >= since then
@@ -1026,6 +1048,7 @@ local function made_sold_words(m, head)
     end
     return said
 end
+ns.results_made_sold = made_sold_words
 
 -- What was made in a period and what of the made sold in it, in sentences (a list); nil without any
 local function made_words(v)

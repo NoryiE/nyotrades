@@ -2,7 +2,7 @@
 -- ones' (state.unlearned; Groups.lua lists it, Frame.lua draws the rows), a recommendation over its rows.
 --   groups    what keeps a recipe from being learned, the first that fits (ns.learn_book):
 --               now      it can be: a trainer who listed it, or an item that teaches it whose skill is reached,
---                        in the bags or at the auction house at a price not only asked; the cheapest first
+--                        in the bags, at the auction house at a price not only asked or at a vendor; the cheapest first
 --               later    the skill it asks is known and not reached, or the level or an ability is missing
 --               none     its item is known and its skill reached, but nobody offers it at such a price
 --               missing  where it comes from, or the skill it asks, is not known
@@ -39,7 +39,7 @@ local GROUPS = {{'now', 'learn_now', 'LE_NOW'}, {'later', 'learn_later', 'LE_LAT
 -- the days within which a recipe that earns gold has to earn its price back
 local MOST_DAYS = 7
 -- the share of the market's sales a day counted as the player's own there (an estimate: NyoTrades' rule for
--- crafts has no such figure, its sells_ok is only the least sales a day)
+-- crafts has no such figure, its sells_ok is only the least sales a day); "Earn" has its own (Earn.lua, DAY_SHARE)
 local OWN_SHARE = .5
 -- how many more ways one working out of the recommendation may take (ns.skill_path); the share of the way's cost
 -- from which on a saving counts
@@ -47,7 +47,7 @@ local MOST_WAYS, LEAST_SAVED = 3, .01
 -- the recommendation's lines, the room at its sides; how much of its lines words fill before they wrap
 -- (an estimate)
 local LINES, SIDE, FILLED = 3, 6, .9
-local SOURCE = {trainer = 'LE_TRAINER', ah = 'LE_AH', bags = 'LE_BAGS'}
+local SOURCE = {trainer = 'LE_TRAINER', ah = 'LE_AH', vendor = 'LE_VENDOR', bags = 'LE_BAGS'}
 
 -- (teaching items the game has not told of yet, so not whether one binds; how often one came. One it cannot
 -- load is not waited for again: ns.skill_failed)
@@ -127,7 +127,7 @@ local book, book_key, book_recipes, turns = nil, nil, nil, 0
 function ns.learn_book()
     local recipes = ns.recipes()
     local key = concat({tostring(ns.open_line()), tostring(nt.prices_made and nt.prices_made()), tostring(nt.live_version and nt.live_version()), ns.trainer_stamp(),
-        ns.owned_words(recipes), arrived}, '|')
+        ns.owned_words(recipes), arrived, tostring(nt.vendor_version and nt.vendor_version())}, '|')
     if book and book_key == key and book_recipes == recipes then
         return book
     end
@@ -176,7 +176,8 @@ function ns.learn_order(a, b)
     return a.recipe.name < b.recipe.name
 end
 
--- what the way saves by a recipe it learns: copper, or nil and where it would end without; nil for less than
+-- whether the way saves by a recipe it learns, and how much by the totals the pages show (nil: nothing there, the
+-- sale of the other way is what is not sure); or nil and where it would end without; nil for less than
 -- LEAST_SAVED of what the way costs (each of the two ways may be a little off the cheapest)
 local function saves(plan, step)
     local others = {}
@@ -185,12 +186,16 @@ local function saves(plan, step)
             others[#others + 1] = one
         end
     end
-    local without = ns.skill_path({skill = plan.level, most = plan.most, candidates = others})
+    -- (by the same weights and the player's own choices, but for this recipe's; decided by the totals as the choice
+    -- counts the sales: Skill.lua, trust)
+    local without = ns.skill_path({skill = plan.level, most = plan.most, candidates = others, own = plan.own})
     if without.reach < plan.reach then
-        return nil, without.reach
+        return nil, nil, without.reach
+    elseif without.judged - plan.judged < max(1, LEAST_SAVED * math.abs(plan.judged)) then
+        return nil
     end
     local saved = without.total - plan.total
-    return saved >= max(1, LEAST_SAVED * math.abs(plan.total)) and saved or nil
+    return true, saved >= 1 and saved or nil
 end
 
 -- the recipe that earns its price back soonest: {kind = 'gold', recipe, learn, makings, gain (a making's)}, nil for none. A
@@ -230,9 +235,9 @@ local function for_skill(plan, kept)
                     return {kind = later and 'later' or 'part', recipe = step.one.recipe, learn = learn, reach = plan.reach}
                 end
                 ways = ways + 1
-                local saved, ends = saves(plan, step)
-                if saved or ends then
-                    return {kind = later and 'later' or ends and 'needed' or 'saves', recipe = step.one.recipe, learn = learn, saved = saved, reach = ends or plan.reach}
+                local worth, saved, ends = saves(plan, step)
+                if worth or ends then
+                    return {kind = later and 'later' or ends and 'needed' or saved and 'saves' or 'part', recipe = step.one.recipe, learn = learn, saved = saved, reach = ends or plan.reach}
                 end
             end
         end

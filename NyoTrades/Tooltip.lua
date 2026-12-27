@@ -1,6 +1,6 @@
--- The lines under an item's tooltip: what it costs now and how that stands against its usual price, how
--- much is listed, what it costs at Blackwater, and (with TradeSkillMaster) how it sells. Only lines
--- that say something are added: an item the data has nothing of gets none.
+-- The lines under an item's tooltip: what a vendor gives for one, what it costs now and how that stands
+-- against its usual price, how much is listed, what it costs at Blackwater, and (with TradeSkillMaster)
+-- how it sells. Only lines that say something are added: an item the data has nothing of gets none.
 local _, ns = ...
 local L = ns.L
 
@@ -120,6 +120,12 @@ function ns.tooltip_lines(key, item_id)
             right = right .. '  ' .. NOTE .. format(L.TT_SELL_RATE, floor(tsm.rate * 100 + .5)) .. '|r'
         end
         lines[#lines + 1] = {L.TT_SOLD, right}
+    end
+    -- (what a vendor gives for one, above the rest: the game's own line counts the stack. Only where there
+    -- are lines anyway: an item the data has nothing of still gets none)
+    local vendor = #lines > 0 and ns.vendor_of and ns.vendor_of(item_id)
+    if vendor then
+        table.insert(lines, 1, {L.TT_VENDOR, ns.money(vendor)})
     end
     return lines
 end

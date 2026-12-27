@@ -69,6 +69,9 @@ FRESH = 30 * 60
 UP_SECONDS = 120
 # the code the companion ends with to be started anew by its launcher
 RESTART = 75
+# the busy codes that end by themselves, the loop doing right after them what was asked for meanwhile: an
+# install is taken all the same (Updates.ask)
+WAITED = ("look",)
 
 MAIN, PROFESSIONS = "NyoTrades", "NyoTrades_Professions"
 # the name of an addon's folder that goes along with NyoTrades; the folders in a package at most, NyoTrades counted
@@ -953,7 +956,7 @@ class Updates:
                 "installed": self.version, "enabled": bool(self.base and self.version), "checking": self.checking, "checked": self.checked,
                 "result": self.result, "offer": {"version": offer.version, "notes": offer.notes} if offer else None,
                 "skipped": bool(offer and offer.version == self.skipped), "phase": self.phase, "kind": self.kind, "problem": self.problem,
-                "busy": busy, "previous": self.before if same else None, "restarts": self.restarts, "done": done,
+                "busy": busy, "waited": busy in WAITED, "previous": self.before if same else None, "restarts": self.restarts, "done": done,
                 "fresh": bool(done and done["to"] == self.version and 0 <= self.clock() - done["at"] < FRESH),
             }
 
@@ -965,9 +968,9 @@ class Updates:
         """The version that runs has come up (its first look is over, or it has run for UP_SECONDS; that its
         page was served says little: the open page asks for it at once after an update): written down once,
         so that failed() no longer asks about it. Not once an install began: the version installed is then
-        another than the one that runs."""
+        another than the one that runs (one asked for that still waits, for a look's end, has changed nothing yet)."""
         with self.lock:
-            if self.up or self.phase or not self.version:
+            if self.up or self.phase not in (None, "asked") or not self.version:
                 return
             self.up = True
             # (under the lock: an install that begins now takes it away after this)
@@ -975,7 +978,7 @@ class Updates:
 
     def ask(self, action):
         """a button of the page: "check", "install" (what the last check found) or "back" (the version before).
-        Returns a code when it cannot be, else None."""
+        Returns a code when it cannot be, else None (asked for while a look runs, it is done after it: WAITED)."""
         busy = self.busy()
         # (by the files as they are now: another version may have been put there by hand meanwhile)
         before = previous(self.folder, installed(self.here.parent)) if action == "back" else None
@@ -995,7 +998,7 @@ class Updates:
             if action == "back" and not before:
                 known, self.before = self.before, None
                 return "other_version" if known else "no_backup"
-            if busy:
+            if busy and busy not in WAITED:
                 return busy
             self.phase, self.kind, self.problem, self.wanted = "asked", action, None, self.offer
             return None

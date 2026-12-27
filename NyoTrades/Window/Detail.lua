@@ -738,7 +738,7 @@ local function detail_lines(key, e, tsm, result, shown)
             local have = '  ' .. GRAY .. (bank > 0 and format(L.CRAFT_HAVE_BANK, reagent.have or 0, bank, reagent[2])
                 or format(L.CRAFT_HAVE, reagent.have or 0, reagent[2])) .. '|r'
             add(reagent[2] .. 'x ' .. (name or '#' .. reagent[1]), (reagent.price and ns.money(reagent.cost or reagent.price * reagent[2])
-                .. (reagent.vendor and '  ' .. GRAY .. L.CRAFT_VENDOR .. '|r' or '') or GRAY .. L.WATCH_NO_PRICE .. '|r') .. have)
+                .. (reagent.vendor and '  ' .. GRAY .. L.CRAFT_VENDOR .. '|r' or reagent.at_vendor and '  ' .. GRAY .. L.W_VENDOR .. '|r' or '') or GRAY .. L.WATCH_NO_PRICE .. '|r') .. have)
         end
         -- (where something is made instead of bought: the chain, a line a step, and what to buy; Chains.lua)
         for _, said in ipairs(ns.chain_lines and ns.chain_lines(craft) or {}) do

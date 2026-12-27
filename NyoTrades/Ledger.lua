@@ -803,7 +803,30 @@ local function unsold(i, subject)
     end
 end
 
+-- when the mails of the last reading were sent, by sign and the days left as the client gave them, for this
+-- visit to the mailbox: should the client keep a mail's days left as they were when the box was opened, the
+-- time worked out from them must not move on with the clock
+local sent_of = {}
+
+-- what an auction come back unsold lost: its posting (by lay_on; nil: none seen) and the deposit of its units,
+-- else the item's last post's; 0 when neither is known
+local function deposit_lost(item, n, sent)
+    local posting = lay_on(item, n, sent)
+    local deposits = type(NyoTradesDB.deposits) == 'table' and NyoTradesDB.deposits or {}
+    local each = posting and posting.deposit > 0 and posting.deposit / posting.n or deposits[item]
+    return type(each) == 'number' and floor(n * each + .5) or 0, posting
+end
+
+-- how far (seconds) a mail's time lies from its own line's at most as a rule: both are worked out from the same
+-- days left, which the client gives as a rounded fraction, so they differ by a second or two
+local OWN = 5
+
 -- The mailbox read: every mail of a sale, and of an auction come back unsold, not written down yet is.
+-- Which are is told over all mails at once, one mail a line: first each onto the line of its own time (OWN), the
+-- nearest first; then those left, the oldest first onto the oldest line that fits (SAME). Taken as the box lists
+-- them, a mail could use up the line of the next like one, and the last of several like sales sent within minutes
+-- was written again; without the first round, the line of a sale whose mail is gone took the next one's mail, and
+-- a new sale the line that left over.
 local function read_mailbox()
     if not (GetInboxNumItems and GetInboxInvoiceInfo and GetInboxHeaderInfo) or type(NyoTradesDB) ~= 'table' then
         return
@@ -819,48 +842,110 @@ local function read_mailbox()
             known[sign][#known[sign] + 1] = t
         end
     end
-    -- whether a mail sent then is known by its sign; a known one stands for one mail only (two like mails
-    -- are two)
-    local function seen(sign, sent)
-        local times = known[sign] or {}
-        known[sign] = times
+    for _, times in pairs(known) do
+        sort(times)
+    end
+    -- whether a mail is known by its sign: a line of within SAME seconds of when it was sent (since: any of
+    -- after then instead); a known one stands for one mail only (two like mails are two)
+    local function seen(mail, since)
+        local times = known[mail.sign] or {}
         for at, t in ipairs(times) do
-            if t and abs(t - sent) < SAME then
+            if t and (since and t >= since or not since and abs(t - mail.sent) < SAME) then
                 times[at] = false
                 return true
             end
         end
+        return false
     end
-    local deposits = type(NyoTradesDB.deposits) == 'table' and NyoTradesDB.deposits or {}
-    local now, added = ns.now(), false
+    -- the mails that count, in the box's order: {sign, sent, n, name, money (a sale's; nil: come back
+    -- unsold), emptied (a sale's gold taken already), at (its place)}
+    local now, added, mails, sent_now = ns.now(), false, {}, {}
+    local function mail_of(sign, days_left, one)
+        local key = sign .. ';' .. format('%.12f', days_left)
+        one.sign, one.sent, one.at = sign, sent_of[key] or floor(now - (MAIL_DAYS - days_left) * DAY), #mails + 1
+        sent_now[key] = one.sent
+        mails[#mails + 1] = one
+    end
     for i = 1, GetInboxNumItems() or 0 do
         local kind, name, _, bid, _, _, cut, _, _, _, count = GetInboxInvoiceInfo(i)
+        local _, _, _, subject, held, _, days_left = GetInboxHeaderInfo(i)
+        if type(days_left) ~= 'number' then
+            kind = false -- (when it was sent is not known: left for the next reading)
+        end
         if kind == 'seller' and type(name) == 'string' and name ~= '' and type(bid) == 'number' then
-            local days_left = select(7, GetInboxHeaderInfo(i))
             local n, money = max(1, tonumber(count) or 1), floor(bid - (tonumber(cut) or 0))
-            if type(days_left) == 'number' and money > 0 then
-                local sent = floor(now - (MAIL_DAYS - days_left) * DAY)
-                if not seen(name .. ';' .. n .. ';' .. money, sent) then
-                    write('s', sent, 0, n, money, name)
-                    added = true
-                end
+            if money > 0 then
+                mail_of(name .. ';' .. n .. ';' .. money, days_left, {n = n, name = name, money = money, emptied = held == 0})
             end
         elseif kind == nil then
-            local _, _, _, subject, _, _, days_left = GetInboxHeaderInfo(i)
             local item, n = unsold(i, subject)
-            if item and type(days_left) == 'number' then
-                -- (the posting it is of, by its own deposit; else the item's last post's)
-                local sent = floor(now - (MAIL_DAYS - days_left) * DAY)
-                local posting = lay_on(item, n, sent)
-                local each = posting and posting.deposit > 0 and posting.deposit / posting.n or deposits[item]
-                local lost = type(each) == 'number' and floor(n * each + .5) or 0
-                if lost > 0 and not seen('x;' .. item .. ';' .. n, sent) then
-                    write('x', sent, 0, n, lost, item)
-                    added = true
-                    if posting then
-                        posting.back = min(posting.n, posting.back + n)
-                        store(posting)
-                    end
+            if item then
+                mail_of('x;' .. item .. ';' .. n, days_left, {n = n, name = item})
+            end
+        end
+    end
+    sent_of = sent_now
+    local by_time = {}
+    for i, mail in ipairs(mails) do
+        by_time[i] = mail
+    end
+    sort(by_time, function(a, b)
+        if a.sent ~= b.sent then
+            return a.sent < b.sent
+        end
+        return a.at < b.at
+    end)
+    local told, near = {}, {}
+    for i, mail in ipairs(by_time) do
+        -- (one come back whose deposit is not known is not written, and stands for no line)
+        if mail.money or deposit_lost(mail.name, mail.n, mail.sent) > 0 then
+            told[#told + 1] = mail
+            for at, t in ipairs(known[mail.sign] or {}) do
+                if abs(t - mail.sent) <= OWN then
+                    near[#near + 1] = {mail = mail, order = i, at = at, gap = abs(t - mail.sent)}
+                end
+            end
+        end
+    end
+    sort(near, function(a, b)
+        if a.gap ~= b.gap then
+            return a.gap < b.gap
+        elseif a.order ~= b.order then
+            return a.order < b.order
+        end
+        return a.at < b.at
+    end)
+    for _, one in ipairs(near) do
+        local times = known[one.mail.sign]
+        if not one.mail.known and times[one.at] then
+            one.mail.known, times[one.at] = true, false
+        end
+    end
+    for _, mail in ipairs(told) do
+        mail.known = mail.known or seen(mail)
+    end
+    -- (a sale's mail emptied already may stay with fewer days left, so its time is no more to be told: any
+    -- like line left over of the days a mail lives is its own)
+    for _, mail in ipairs(by_time) do
+        if mail.emptied and not mail.known then
+            mail.known = seen(mail, now - MAIL_DAYS * DAY)
+        end
+    end
+    for _, mail in ipairs(mails) do
+        if mail.known then
+            -- (written down before)
+        elseif mail.money then
+            write('s', mail.sent, 0, mail.n, mail.money, mail.name)
+            added = true
+        else
+            -- (the posting it is of, by its own deposit; else the item's last post's)
+            local lost, posting = deposit_lost(mail.name, mail.n, mail.sent)
+            if lost > 0 and (mail.known == false or not seen(mail)) then
+                write('x', mail.sent, 0, mail.n, lost, mail.name)
+                added = true
+                if posting then
+                    posting.back = min(posting.n, posting.back + mail.n)
+                    store(posting)
                 end
             end
         end
@@ -1166,9 +1251,10 @@ ns.on_login(function()
     end
     frame:SetScript('OnEvent', function(_, event)
         if event == 'MAIL_SHOW' then
+            sent_of = {}
             mail_shown()
         elseif event == 'MAIL_CLOSED' then
-            collecting = nil
+            collecting, sent_of = nil, {}
         else
             read_mailbox()
         end

@@ -1610,13 +1610,14 @@ def deaf():
 
 
 def update_busy(state):
-    """why no update may be installed just now: "look" (a look runs, or the first is about to), "ai" (a run
-    of the AI, or a request of its settings); None: it may"""
-    if state.doing == "looking" or state.until is None and not state.held:
-        return "look"
+    """why no update may be installed just now: "ai" (a run of the AI, or a request of its settings), "look"
+    (a look runs, or the first is about to); None: it may. The AI is said first: an update asked for while
+    a look runs is taken and done after it (update.WAITED), and one the AI would then keep off is not"""
     runner = state.ai
     chore = getattr(runner, "chore", None)
-    return "ai" if getattr(runner, "running", None) or chore and chore.is_alive() else None
+    if getattr(runner, "running", None) or chore and chore.is_alive():
+        return "ai"
+    return "look" if state.doing == "looking" or state.until is None and not state.held else None
 
 
 def companion_there(fetcher):
@@ -1726,6 +1727,8 @@ def main(arguments=()):
     state.markets = Markets()
     # (the updates: their checks in a thread of their own, an install by the loop)
     state.updates = updater(state, launched)
+    # (a look gives way once an update is asked for: what can wait is left to the next)
+    fetch.hurried = state.updates.under_way
     kept = update.read_state(state.updates.folder)
     # (started anew by an update: the port it had, paused as it was, and no second tab)
     before = kept.get("port") if "--again" in arguments and kept.get("coming") is True else None
@@ -1831,8 +1834,9 @@ def keep_looking(state, every, words, run=look):
         # (the page's statistics anew: what Data.lua was just written from, or as they were)
         market_stats(state, words)
         # (the AI's market forecast, when its schedule says one is due and new lists came in: it runs on
-        # in a thread of its own)
-        ai_tick(state)
+        # in a thread of its own; not while an update waits for this look's end: the run would keep it off)
+        if not (state.updates and state.updates.under_way()):
+            ai_tick(state)
         # (what the rest watches is taken before the saved settings are read: what the game writes
         # after that is a glance's, what it wrote before is this reading's)
         watch = watching(state, words)

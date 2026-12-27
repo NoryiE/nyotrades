@@ -357,8 +357,9 @@ local function ware_of(key)
     elseif ratio >= (1 + ns.rule.sell_over / 100) then
         verdict = 'sell'
     elseif ratio <= (1 + ns.rule.buy_under / 100) and (sold or 0) >= ns.rule.buy_sold and not grows and moving ~= 'falling' then
-        -- (no "buy more" while the level is still falling: noted below)
-        verdict = 'buy'
+        -- (no "buy more" while the level is still falling: noted below; nor where a vendor sells it for as
+        -- little: Vendors.lua)
+        verdict = ns.vendor_beats(key, price) and 'fair' or 'buy'
     elseif ratio <= (1 + ns.rule.hold_under / 100) then
         verdict = 'hold'
     end
@@ -620,6 +621,15 @@ function ns.item_parts(ware, name, omit)
         note(3, not paid and format(L.I_HAVE, ware.held, ns.money(net))
             or net >= paid and format(L.I_HAVE_GAIN, ware.held, ns.money(net - paid))
             or format(L.I_HAVE_LOSS, ware.held, ns.money(paid - net)))
+    end
+    -- (a vendor asks less than the cheapest listed here: the first of the warnings; Vendors.lua)
+    local id = not ware.absent and tonumber(ware.key)
+    if id then
+        local asks, limited = ns.vendor_buy(id)
+        local lowest = asks and (price_now(ware.key))
+        if lowest and lowest > asks then
+            note(1, format(limited and L.I_VENDOR_LIMITED or L.I_VENDOR, ns.money(max(1, asks))), true)
+        end
     end
     if ware.outlook then
         -- (a deal looked at to buy: what the advice means for buying it; ns.deal_outlook)

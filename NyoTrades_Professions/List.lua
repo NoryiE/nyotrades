@@ -339,7 +339,7 @@ end
 -- has none), judge (NyoTrades' judgement of it, by the bags now: ns.craft_judge), profit (the list's
 -- cell: where materials are held, the gap the judgement rests on, so that its sign agrees with the
 -- word; else NyoTrades' profit), sells (NyoTrades' sign that the product sells)}, and by recipe ID
--- (.of). Kept till the recipes, the bags or NyoTrades' bank move, or NyoTrades works its rows out anew
+-- (.of). Kept till the recipes, the bags, NyoTrades' bank or a vendor's price move, or NyoTrades works its rows out anew
 -- (a new table of them: every figure of a judgement is of one working out). A new table each time:
 -- Groups.lua keeps its list by it. While a recipe's materials are not known yet (ns.materials), kept only
 -- for the drawing they were made in (ns.draw_turn, Frame.lua): asked again at the next, built once in one.
@@ -347,6 +347,7 @@ local crafts_seen, pending_turn
 function ns.rows()
     local recipes = ns.recipes()
     local of = tostring(counts) .. ':' .. tostring(nt.crafts_version and nt.crafts_version()) .. ':' .. tostring(nt.bank_version and nt.bank_version())
+        .. ':' .. tostring(nt.vendor_version and nt.vendor_version())
     local crafts = nt.crafts and nt.crafts(true) or nil
     if rows and rows_of == of and crafts_seen == crafts and (pending_turn == nil or pending_turn == ns.draw_turn) then
         return rows

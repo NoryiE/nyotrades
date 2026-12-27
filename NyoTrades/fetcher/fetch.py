@@ -83,6 +83,12 @@ KNOWN_HOURS = 6
 # The earlier days of the items with offers are asked of Forever AH once each, an item a request: for
 # so many seconds a run at most, as far back as Data.lua carries
 FILL_SECONDS = 240
+# The list of what Forever AH knows of a house is read for so many seconds a run at most (it is busy for
+# minutes at times, and no auctions are read meanwhile): the rest at the next. A whole list (some 40 pages)
+# takes about 200 where every request first waits for Forever AH's IPv6 address to refuse, and fits
+LEARN_SECONDS = 240
+# the lists given up on the way, for the next run to go on from: {house ID: (when begun, known.read's part)}
+known_parts = {}
 # what read_tsm last found of TradeSkillMaster's files, for the companion's page: {"off", "files":
 # [{"name", "checked", "updated", "missing"}]}; None before it ran
 tsm_seen = None
@@ -93,6 +99,9 @@ profile_seen = None
 # (stats.py: it shows the same and need not work them out again): {"at", "houses": {house key:
 # export.outlook_figures' dict, with at and today}}; None before Data.lua was written in this run
 market_seen = None
+# whether someone waits for this look to end (the companion's main() sets it: an update was asked for,
+# update.Updates.under_way): what can wait for the next look is then left to it. By itself nobody waits
+hurried = lambda: False  # noqa: E731
 
 
 def read_json(path, needed):
@@ -284,7 +293,8 @@ def take_lock(path=None, stale=LOCK_STALE):
 
 def fetch():
     """One look: Forever's houses as ever (when any is on), then the Retail realms switched on. A failure
-    of Forever's (raised, as ever) lets Retail's look run before it is raised; Retail's never raises."""
+    of Forever's (raised, as ever) lets Retail's look run before it is raised; Retail's never raises. When
+    hurried by then, Retail's is left out: the program starts anew after an update, and its first look reads all."""
     config, source, houses = setup()
     try:
         alone = take_lock()
@@ -303,10 +313,12 @@ def fetch():
         if houses:
             results.append(fetch_forever(config, source, houses))
     except Exception:
-        fetch_retail(config, source.api)
+        if not hurried():
+            fetch_retail(config, source.api)
         raise
     else:
-        results.append(fetch_retail(config, source.api))
+        if not hurried():
+            results.append(fetch_retail(config, source.api))
         if not houses and not retail_on():
             # (every house unticked in the page: a state, not a failure)
             print("No auction house is switched on.")
@@ -767,10 +779,18 @@ def fill(config, houses, store, source=known, clock=time.time, first=()):
     that is theirs), then of the items with offers that were not asked for yet, the
     most profitable first, and after them of the items that turn over most (those export.py writes
     more of: their curves start with a month, not with the day the fetcher first ran), the most first;
-    the first house of config.json first (the player's own), until FILL_SECONDS are over. Returns how many items were filled. "known": false in config.json turns it off."""
-    if config.get("known") is False:
+    the first house of config.json first (the player's own), until FILL_SECONDS are over or
+    the look is hurried (a wait of a request's is given up then too). Returns how many items were filled.
+    "known": false in config.json turns it off."""
+    if config.get("known") is False or hurried():
         return 0
     until, done = clock() + FILL_SECONDS, 0
+
+    def stop():
+        return hurried() or clock() >= until
+
+    # (the tests' own sources know no stop)
+    more = {"stop": stop} if source is known else {}
     since = int(clock()) - config.get("history_days", 30) * 86400
     for house in houses:
         # (gear with a random ending is one item there: its days would be of all endings)
@@ -786,12 +806,14 @@ def fill(config, houses, store, source=known, clock=time.time, first=()):
         if not waiting:
             continue
         try:
-            key = source.house_key(config["region"], house.id)
+            key = source.house_key(config["region"], house.id, **more)
             for item in waiting:
-                if clock() >= until:
+                if stop():
                     break
-                store.fill_days(house.id, item, source.history(key, item, since))
+                store.fill_days(house.id, item, source.history(key, item, since, **more))
                 done += 1
+        except known.Stopped:
+            pass
         except known.Unavailable as error:
             print(f"{house.key}: {error}")
         if done:
@@ -800,25 +822,43 @@ def fill(config, houses, store, source=known, clock=time.time, first=()):
     return done
 
 
-def learn(config, houses, store, read=known.read, now=None):
+def learn(config, houses, store, read=None, now=None, clock=time.time):
     """Reads what Forever AH knows of the one house whose figures are oldest, when they are older than
-    KNOWN_HOURS (one a run: a list takes minutes). True when something was read. "known": false in
-    config.json turns it off."""
-    if config.get("known") is False or not houses:
+    KNOWN_HOURS (one a run: a list takes minutes). True when a whole list was read and stored. One given
+    up, after LEARN_SECONDS, when the look is hurried (nothing is said then) or for want of an answer, goes
+    on at the next look from the pages it has (known_parts), begun anew once they are older than KNOWN_HOURS.
+    read: the tests' own (None: known.read). "known": false in config.json turns it off."""
+    if config.get("known") is False or not houses or hurried():
         return False
-    now = int(time.time()) if now is None else now
+    now, until = int(clock()) if now is None else now, clock() + LEARN_SECONDS
     house = min(houses, key=lambda h: store.known_at(h.id) or 0)
     if now - (store.known_at(house.id) or 0) < KNOWN_HOURS * 3600:
         return False
+    part, begun = {}, now
+    if read is None:
+        begun, part = known_parts.get(house.id, (now, part))
+        # (one begun later than now: the clock was set back)
+        if not 0 <= now - begun < KNOWN_HOURS * 3600:
+            begun, part = now, {}
+        known_parts[house.id] = begun, part
     try:
-        figures = read(config["region"], house.id)
+        if read is None:
+            figures = known.read(config["region"], house.id, stop=lambda: hurried() or clock() >= until, part=part)
+        else:
+            figures = read(config["region"], house.id)
+    except known.Stopped:
+        if not hurried():
+            print(f"{house.key}: Forever AH knows {len(part.get('known', ()))} items so far, the rest at the next look")
+        return False
     except known.Unavailable as error:
         print(f"{house.key}: {error}")
         return False
+    known_parts.pop(house.id, None)
     if not figures:
         print(f"{house.key}: Forever AH knows no item")
         return False
-    store.set_known(house.id, now, figures)
+    # (a list put together over several looks is as old as its first page)
+    store.set_known(house.id, begun, figures)
     print(f"{house.key}: Forever AH knows {len(figures)} items")
     return True
 

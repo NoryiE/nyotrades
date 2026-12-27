@@ -97,6 +97,7 @@ local facts, facts_for = {}, nil
 
 local function data_key()
     return tostring(ns.house_key and ns.house_key()) .. ':' .. tostring(ns.prices_made and ns.prices_made()) .. ':' .. tostring(ns.prices_alone and ns.prices_alone())
+        .. ':' .. ns.vendor_version()
 end
 
 -- of the last HISTORY_DAYS of an item's history (today the last): the days at or under limit, the days
@@ -122,7 +123,7 @@ end
 -- {ref (as the data's market moves it, Snipes.lua), net, limit (the price suggested), each (what one
 -- leaves), sold, by (whose figure: 'f' Forever AH's,
 -- 't' TradeSkillMaster's), shaky, stale, hits, known, span}; sold nil where nothing says how much sells.
--- nil without a reference or a price suggested.
+-- nil without a reference or a price suggested, or where a vendor sells it for that or less (Vendors.lua).
 local function fact(key)
     local f = facts[key]
     if f == nil then
@@ -133,7 +134,7 @@ local function fact(key)
         if ns.sold_a_day then
             sold, by = ns.sold_a_day(key)
         end
-        if limit and net then
+        if limit and net and not ns.vendor_beats(key, limit) then
             -- (base: the data's reference itself, unmoved, for whether it is outdated against the history)
             local base, tsm, both = ns.check_price(key, tonumber(key))
             local hits, known, span, mid = history_of(key, limit)

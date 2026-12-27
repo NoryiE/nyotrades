@@ -98,7 +98,8 @@ function ns.market_data(recipe, materials)
     -- takes of the recipe's row (a making's cost and units), whether the game has the item's name yet; and
     -- the time its words go by: the day, the minute where they say an age)
     local base = concat({key, tostring(product), tostring(nt.prices_made and nt.prices_made()), tostring(nt.live_version and nt.live_version()),
-        tostring(nt.ledger_version and nt.ledger_version()), tostring(craft and craft.cost), tostring(craft and craft.yield), tostring(name)}, '|')
+        tostring(nt.ledger_version and nt.ledger_version()), tostring(craft and craft.cost), tostring(craft and craft.yield), tostring(name),
+        tostring(nt.vendor_version and nt.vendor_version())}, '|')
     local day = now_day()
     if kept and kept.base == base and kept.day == day and kept.minute == (kept.minute and now_minute()) then
         return kept

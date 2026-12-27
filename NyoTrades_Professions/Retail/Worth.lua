@@ -56,6 +56,7 @@ end
 -- they move
 function ns.prices_stamp()
     return tostring(nt.live_version and nt.live_version()) .. ':' .. tostring(nt.prices_made and nt.prices_made())
+        .. ':' .. tostring(nt.vendor_version and nt.vendor_version())
 end
 
 -- what is worked out, by recipe ID, while NyoTrades' prices, the skill, the names, the profession and the

@@ -162,7 +162,7 @@ function ns.flip_candidates()
         return {}
     end
     local gold = GetMoney and GetMoney() or 0
-    local sign = tostring(kept_flips) .. ':' .. kept_key .. ':' .. tostring(ns.live_version and ns.live_version() or '') .. ':' .. gold
+    local sign = tostring(kept_flips) .. ':' .. kept_key .. ':' .. tostring(ns.live_version and ns.live_version() or '') .. ':' .. gold .. ':' .. ns.vendor_version()
     if listed_sign == sign then
         return listed
     end
@@ -173,7 +173,8 @@ function ns.flip_candidates()
         if f and f.cand and not (ns.jump_now and ns.jump_now(key)) then
             local price = ns.jump_cheap and ns.jump_cheap(key, f.base)
             local score = price and ns.flip_potential and ns.flip_potential(key)
-            if score and score >= POTENTIAL_LEAST then
+            -- (none a vendor sells for as little: Vendors.lua)
+            if score and score >= POTENTIAL_LEAST and not ns.vendor_beats(key, price) then
                 local _, held = ns.held_of(key, tonumber(key))
                 local units = ns.stock_units(price, ns.sold_a_day and ns.sold_a_day(key), held, gold)
                 if units > 0 then

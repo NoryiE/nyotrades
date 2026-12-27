@@ -195,6 +195,10 @@ local function deposit_of(key, name, vendor)
     end
     return max(1, floor(vendor * RULES.deposit_share + .5)), false
 end
+-- (the same for what NyoTrades Professions advises to list; vendor: what a vendor pays, nil: not known)
+function ns.posting_deposit(key, vendor)
+    return (deposit_of(key, ns.item_info and ns.item_info(key) or nil, vendor))
+end
 
 ---------------------------------------------------------------------------------------------------
 -- a candidate as a deal
@@ -423,6 +427,10 @@ local function candidate(key, id, offer)
             prices[#prices + 1] = offer.rest
         end
     end
+    -- (a plain piece a vendor sells without a limit: only those listed for less than there; Vendors.lua)
+    while buyable > 0 and ns.vendor_beats(key, prices[buyable]) do
+        buyable = buyable - 1
+    end
     if buyable == 0 then
         return
     end
@@ -614,13 +622,14 @@ local function all_gear()
     local _, found_v = ns.live_found()
     local stamp = tostring(offers) .. ':' .. ns.live_version() .. ':' .. found_v .. ':' .. walk_version .. ':' .. (GetMoney and GetMoney() or 0)
         .. ':' .. own_version() .. ':' .. tostring(ns.prices_made()) .. ':' .. tostring(ns.live_scan_at and ns.live_scan_at())
-        .. ':' .. fits_version .. ':' .. info_version
+        .. ':' .. fits_version .. ':' .. info_version .. ':' .. ns.vendor_version()
     local found = scan_found()
     if kept and kept.stamp == stamp and GetTime() < kept.till then
         return kept.deals, kept.why
     end
     local deals, seen, any, todo = {}, {}, false, {}
-    local base = tostring(ns.prices_made())
+    -- (a vendor's price learned: all fitted anew)
+    local base = tostring(ns.prices_made()) .. ':' .. ns.vendor_version()
     if fits_base ~= base then
         fits, fits_base, slicing = {}, base, nil
     end

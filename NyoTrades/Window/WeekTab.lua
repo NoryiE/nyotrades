@@ -19,13 +19,14 @@ local MOST_TODAY = 2
 
 -- Whether today's buy day of an item is one to act on, as the start page asks it: both sides stand, at
 -- least half of its cycles made the margin, their middle gain is over 0, the level is not falling and
--- the price now is at or under the price it is judged against (Level.lua). A cheap day alone is none.
+-- the price now is at or under the price it is judged against (Level.lua) and under what a vendor asks
+-- (Vendors.lua). A cheap day alone is none.
 local function buy_ready(key, w, price)
     if not (w.buy and w.sell and (w.cycles or 0) > 0 and w.made * 2 >= w.cycles and (w.gain or 0) > 0) then
         return false
     end
     local level = ns.level_price(key)
-    return price ~= nil and level ~= nil and price <= level and ns.level_moving(key) ~= 'falling'
+    return price ~= nil and level ~= nil and price <= level and ns.level_moving(key) ~= 'falling' and not ns.vendor_beats(key, price)
 end
 
 -- what today is for a row: 'buy', 'sell', or the days until its buy day; nil where it has none

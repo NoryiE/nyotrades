@@ -966,7 +966,7 @@ class PreviewUpdates:
         return {"installed": self.version, "enabled": self.enabled, "checking": False, "checked": self.checked,
                 "result": ("offer" if self.offered else "newest") if self.enabled else None,
                 "offer": {"version": self.skipped or "0.6.1", "notes": dict(self.NOTES)} if self.offered else None,
-                "skipped": self.skipped is not None, "phase": phase, "kind": self.kind, "problem": self.problem, "busy": None,
+                "skipped": self.skipped is not None, "phase": phase, "kind": self.kind, "problem": self.problem, "busy": None, "waited": False,
                 "previous": self.previous, "restarts": True, "done": self.done, "fresh": self.done is not None}
 
     def ask(self, action):
@@ -2532,6 +2532,7 @@ WORDS = {
         "u.what": "Replaces the program's files in the game folders, keeps the previous version and restarts the companion.",
         "u.what.hand": "Replaces the program's files in the game folders, keeps the previous version and ends the companion; it then has to be started again.",
         "u.asked": "The update starts in a moment.",
+        "u.asked.look": "Starts as soon as the auction data has been fetched.",
         "u.downloading": "The update is being downloaded.",
         "u.installing": "The update is being installed. Please do not close the companion.",
         "u.installing.back": "The previous version is being brought back. Please do not close the companion.",
@@ -3562,6 +3563,7 @@ WORDS = {
         "u.what": "Ersetzt die Programmdateien in den Spielordnern, behält die vorige Version und startet den Begleiter neu.",
         "u.what.hand": "Ersetzt die Programmdateien in den Spielordnern, behält die vorige Version und beendet den Begleiter; er muss danach neu gestartet werden.",
         "u.asked": "Das Update beginnt gleich.",
+        "u.asked.look": "Beginnt, sobald die Auktionsdaten geholt sind.",
         "u.downloading": "Das Update wird heruntergeladen.",
         "u.installing": "Das Update wird installiert. Bitte den Begleiter nicht schließen.",
         "u.installing.back": "Die vorige Version wird zurückgeholt. Bitte den Begleiter nicht schließen.",
@@ -6624,7 +6626,8 @@ function updateFailed(u) {
 function updateView(u, off) {
   const box = $("update"), offer = u && u.offer;
   let title = "", notes = "", what = "", act = false;
-  if (u && u.phase) title = t(u.kind === "back" && u.phase === "installing" ? "u.installing.back" : "u." + u.phase);
+  // (asked for while a look runs: it is done right after it)
+  if (u && u.phase) title = t(u.phase === "asked" && u.waited ? "u.asked.look" : u.kind === "back" && u.phase === "installing" ? "u.installing.back" : "u." + u.phase);
   else if (u) {
     const shown = offer && !u.skipped;
     title = u.problem ? updateFailed(u) : shown ? t("u.offer", offer.version)
@@ -6636,7 +6639,7 @@ function updateView(u, off) {
       act = true;
     }
   }
-  const why = u && u.busy && !u.phase ? updateWhy(u.busy) : "";
+  const why = u && u.busy && !u.waited && !u.phase ? updateWhy(u.busy) : "";
   // (the companion gone: the line above says how things stand)
   box.hidden = !title || !!down;
   $("u-title").textContent = title;
@@ -6657,7 +6660,9 @@ function updateView(u, off) {
       : t("u.nocheck", when(u.checked), updateWhy(u.result));
   const left = u.done && u.done.left_out.length ? " " + t("u.left", u.done.left_out.join(", ")) : "";
   $("u-done").textContent = u.fresh ? t(u.done.kind === "back" ? "u.done.back" : "u.done", u.done.to) + left : "";
-  $("u-note").textContent = updateSaid ? t(...updateSaid) : u.phase ? "" : u.problem ? updateFailed(u) : why && (offer || u.previous) ? why : "";
+  // (asked for while a look runs: said here too, the buttons under it stay grey for as long)
+  $("u-note").textContent = updateSaid ? t(...updateSaid) : u.phase ? (u.phase === "asked" && u.waited ? t("u.asked.look") : "")
+    : u.problem ? updateFailed(u) : why && (offer || u.previous) ? why : "";
   $("u-check").hidden = !u.enabled;
   $("u-check").disabled = off || u.checking || !!u.phase;
   $("u-again").hidden = !offer;

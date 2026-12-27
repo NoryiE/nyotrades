@@ -1,6 +1,6 @@
 ## Interface: 16001, 120107
 ## Title: NyoTrades
-## Version: 0.7.1
+## Version: 0.8.0
 ## Notes: Auction house prices and price trends from Blizzard's API, fetched by the program in the fetcher folder.
 ## Notes-deDE: Auktionshauspreise und Preisverläufe aus Blizzards API, geholt vom Programm im Ordner fetcher.
 ## Category: Auctions
@@ -18,6 +18,7 @@ Data.lua
 Companion.lua
 Prices.lua
 Tsm.lua
+Vendors.lua
 Level.lua
 Weekly.lua
 Daily.lua
@@ -80,3 +81,4 @@ Window\Rows.lua
 Window\Detail.lua
 Window\Frame.lua
 Window\Notice.lua
+Tracker.lua

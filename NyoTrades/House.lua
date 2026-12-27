@@ -467,6 +467,8 @@ local function load_companion()
         pcall(load, COMPANION)
     end
 end
+-- (and in a click on the tracker: Tracker.lua)
+ns.load_professions = load_companion
 companion:RegisterEvent('ADDON_LOADED')
 -- (an event this client does not know raises an error when asked for)
 pcall(companion.RegisterEvent, companion, 'TRADE_SKILL_SHOW')
