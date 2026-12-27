@@ -213,8 +213,10 @@ end
 ---------------------------------------------------------------------------------------------------
 -- the box
 
--- (the room of a material's count at the right, and of one that names the bank too: "107 +107 Bank / 216")
-local WIDTH, EDGE, LINE, GAP, COUNT_WIDTH, BANK_WIDTH = 280, 8, 14, 3, 76, 128
+-- (the room of a material's count at the right, and of one that names the bank too: "107 +107 Bank / 216"; the box
+-- as wide as its longest sentence, between WIDTH and MOST_WIDTH: the game breaks a line before a coin's picture
+-- too, which left the last coin of an amount alone in a second row)
+local WIDTH, MOST_WIDTH, EDGE, LINE, GAP, COUNT_WIDTH, BANK_WIDTH = 280, 360, 8, 14, 3, 76, 128
 local EVENTS = {'SKILL_LINES_CHANGED', 'NEW_RECIPE_LEARNED', 'BAG_UPDATE_DELAYED'}
 -- where a frame can be held (a saved place names two of them), and how far from there at most
 local ANCHORS = {TOPLEFT = true, TOP = true, TOPRIGHT = true, LEFT = true, CENTER = true, RIGHT = true, BOTTOMLEFT = true, BOTTOM = true, BOTTOMRIGHT = true}
@@ -243,6 +245,17 @@ local function draw()
     else
         pcall(box.UnregisterEvent, box, 'GET_ITEM_INFO_RECEIVED')
     end
+    -- (how wide a sentence is in one row: asked of its own text, which has its font; a client that cannot say: WIDTH)
+    local width = WIDTH
+    for i, line in ipairs(lines or {}) do
+        if not line.right then
+            local text = row(i).text
+            text:SetText(line.text)
+            local whole = text.GetUnboundedStringWidth and tonumber((text:GetUnboundedStringWidth()))
+            width = max(width, min(MOST_WIDTH, ceil(whole or 0) + 1 + 2 * EDGE))
+        end
+    end
+    box:SetWidth(width)
     local y = EDGE
     for i = 1, max(#box.rows, lines and #lines or 0) do
         local line, one = lines and lines[i], row(i)
@@ -250,7 +263,7 @@ local function draw()
             local room = line.right and (line.wide and BANK_WIDTH or COUNT_WIDTH) or nil
             one.right:SetWidth(room or COUNT_WIDTH)
             one.text:SetPoint('TOPLEFT', EDGE, -y)
-            one.text:SetWidth(WIDTH - 2 * EDGE - (room and room + 4 or 0))
+            one.text:SetWidth(width - 2 * EDGE - (room and room + 4 or 0))
             -- (a sentence may take two rows; a material's name stays in its own)
             one.text:SetWordWrap(not line.right)
             one.text:SetMaxLines(line.right and 1 or 2)

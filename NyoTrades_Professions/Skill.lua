@@ -780,6 +780,20 @@ function ns.skill_spread(step, own)
     end
 end
 
+-- What a step of the way costs with other makings than its own (the fewest and the most it mostly takes:
+-- ns.skill_spread), by the reckoning its own cost comes from (walk): of the pieces as many are sold as the day's
+-- sales left for the step (what its item sells a day less what the steps before it take), the rest goes to the
+-- vendor. With the step's own makings: its cost
+function ns.skill_cost_at(step, makings)
+    local one = step.one
+    local pieces, sold = makings * one.yield, 0
+    if step.sold then
+        sold = min(pieces, max(0, floor(one.sold or 0) - step.lot + step.sold))
+    end
+    local returned = sold > 0 and sold * one.sale + (pieces - sold) * one.vendor or pieces * one.vendor
+    return makings * one.cost - returned + (step.learn and step.learn.cost or 0)
+end
+
 -- (the items the game has not told of yet, whose price at a vendor or name came to be asked: once one comes,
 -- all is worked out anew; ns.skill_news. failed: those it said it cannot load, which are not asked for again
 -- till the next reload: asking brings the same answer, and with it the next working out, without end)
@@ -1085,8 +1099,9 @@ end
 -- it nowhere else), total (what all the step's points cost with it, the rest by the step's own recipe), per (a point), learn (nil: known by then), trust, verdict, risks (nil: no sale counts), saves
 -- (what it costs less than the step for as many points; below 0: more)}}, .left (the one cheaper on paper alone:
 -- its sale is what the choice does not count in full), .safer (the first whose sale is not risky, for all the
--- points). Those not risky first, by what the choice counts. The recipe the player took another for and .left are
--- always among them. One pass over the candidates; kept with the step (SkillPage.lua)
+-- points). Those not risky first, by what the choice counts. The recipe the player took another for (.best = true:
+-- what the way itself takes for these points; a click on it takes the choice back) and .left are always among them.
+-- One pass over the candidates; kept with the step (SkillPage.lua)
 local MOST_OTHERS = 3
 function ns.skill_others(plan, at)
     local step = plan.steps[at]
@@ -1159,7 +1174,7 @@ function ns.skill_others(plan, at)
     local fixed = {}
     for _, other in ipairs(all) do
         if other.one.recipe.id == was then
-            fixed[other] = true
+            fixed[other], other.best = true, true
         end
         if other.trust and other.verdict ~= 'good' and other.saves >= 1 and other.to == step.to and not (out.left and out.left.saves >= other.saves) then
             out.left = other

@@ -3,7 +3,8 @@
 --   left      the next step, or the one clicked at the right (state.skill_pick; "Step 3 of 6", its bar at the skill
 --             it begins at, what is held less what the steps before it use up, "Create" off): what to make, how
 --             often, from which skill to which, what must be learned for it first, the bar of its skill ranges
---             (ns.build_point_bar, the recipe's column's too), what a skill point costs, what is to be spent on it now,
+--             (ns.build_point_bar, the recipe's column's too), what the step costs (with the fewest and the most
+--             makings too, where a point is not sure: ns.skill_cost_at), what is to be spent on it now,
 --             what selling gives back and how many sell a day, how far that is to be trusted (as the deals say it),
 --             the advice what to do with the pieces (ns.skill_advice: list, try, vendor; none: no line), the
 --             sentences (what the sale does, what speaks against it, the safer or the cheaper but uncertain other
@@ -342,7 +343,7 @@ local function build_left(page)
     side.make:SetPoint('TOPLEFT', PAD + 2, -126)
     side.make:SetWidth(LEFT_WIDTH - 4)
     side.bar = ns.build_point_bar(side, PAD, 142, LEFT_WIDTH)
-    side.per_point = pair(side, 144, L.SK_PER_POINT)
+    side.step_cost = pair(side, 144, L.SK_COST)
     side.spend = pair(side, 158, L.SK_SPEND)
     side.proceeds = pair(side, 172, L.SK_PROCEEDS)
     side.trust = pair(side, 186, nt.L.COL_TRUST)
@@ -383,7 +384,7 @@ local function place_left(side, shown, lines)
         down(one.label, PAD + 2, top)
         one.value:SetPoint('TOPRIGHT', side, 'TOPLEFT', PAD + LEFT_WIDTH - 4, -(top + by))
     end
-    down_pair(side.per_point, 144)
+    down_pair(side.step_cost, 144)
     down_pair(side.spend, 158)
     down_pair(side.proceeds, 172)
     down_pair(side.trust, 186)
@@ -613,7 +614,10 @@ local function draw_step(side, plan, at)
     place_left(side, ns.draw_point_bar(side.bar, one.recipe, later and step.from or plan.level, later or nil), lines)
     ns.draw_page_item(side, one.recipe, one.item)
     side.make:SetText(low and format(L.SK_MAKE_MOSTLY, step.makings, low, high, step.from, step.to) or format(L.SK_MAKE, step.makings, step.from, step.to))
-    side.per_point.value:SetText(cost_text(step.cost / step.points))
+    -- (what the step costs, the figure of its row in the way; where a point of it is not sure, what it costs with
+    -- the fewest and with the most makings it mostly takes, in that order: a step that gains reads the same way)
+    local cost = cost_text(step.cost)
+    side.step_cost.value:SetText(low and format(L.SK_COST_MOSTLY, cost, cost_text(ns.skill_cost_at(step, low)), cost_text(ns.skill_cost_at(step, high))) or cost)
     local sells = (step.sold or 0) > 0
     side.proceeds.value:SetText(sells and format(L.SK_BACK, nt.money(step.returned), nt.sold_text(one.sold)) or nt.money(step.returned))
     side.trust.value:SetText(step.trust and dash.trust_text(step) or GRAY .. L.SK_NO_SALE .. '|r')
@@ -702,7 +706,8 @@ local function draw_way(page)
             row.trust:SetText(line.trust and dash.VERDICT_COLOR[line.verdict] .. line.trust .. '|r' or L.SK_N_NO_SALE)
         end
         if other then
-            row.range:SetText(other.to < chosen.to and format(L.SK_ALSO_TO, other.to) or other.verdict == 'skip' and L.SK_ALSO_RISKY or L.SK_ALSO)
+            -- (the one the way itself would take, under a step the player chose: named as that before all else)
+            row.range:SetText(other.best and L.SK_BEST or other.to < chosen.to and format(L.SK_ALSO_TO, other.to) or other.verdict == 'skip' and L.SK_ALSO_RISKY or L.SK_ALSO)
             row.cost:SetText(cost_text(other.total))
         elseif line then
             row.range:SetText(line.from .. ' \226\128\147 ' .. line.to)
