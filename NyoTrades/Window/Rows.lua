@@ -505,7 +505,21 @@ local function new_row(parent, index)
     row:SetScript('OnEnter', function(self)
         if self.link then
             GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
-            GameTooltip:SetHyperlink(self.link)
+            -- (a result that is gear with an ending: the tooltip of that very piece, by its item, level and
+            -- ending as the auction house says them; the plain item's link would show the piece without its
+            -- ending, and our lines would look for prices the plain item does not have. The row tells them
+            -- the key the piece's prices are under, where that is known: Tooltip.lua, ns.tooltip_tell)
+            local piece = self.piece
+            local item_key = piece and piece.itemKey
+            if item_key and GameTooltip.SetItemKey then
+                ns.tooltip_tell(self, piece.id, piece.key)
+                GameTooltip:SetItemKey(item_key.itemID, item_key.itemLevel or 0, item_key.itemSuffix or 0,
+                    C_AuctionHouse.GetItemKeyRequiredLevel and C_AuctionHouse.GetItemKeyRequiredLevel(item_key) or nil)
+            else
+                -- (nothing told of this one: a piece told before, whose leaving was missed, is forgotten)
+                ns.tooltip_tell()
+                GameTooltip:SetHyperlink(self.link)
+            end
             -- (one of the player's goods: what its advice goes by)
             local ware = dash.view == 'watch' and dash.ware_by[self.key]
             for _, line in ipairs(ware and ware.lines or {}) do
@@ -535,6 +549,7 @@ local function new_row(parent, index)
         end
     end)
     row:SetScript('OnLeave', function()
+        ns.tooltip_tell()
         GameTooltip:Hide()
     end)
     return row
@@ -553,6 +568,8 @@ local function fill_row(row, key)
     row.cells[6]:SetText('')
     row.cells[7]:SetText('')
     row.tag:SetText('')
+    -- (a result of the search that is gear with an ending says so itself: SearchTab.lua)
+    row.piece = nil
     -- (a deal's age, and its row the paler the older its reading; a deal bought dim; no age on the other
     -- tabs, the row whole: Fleeting.lua)
     ns.deal_age(row, dash.view == 'deals' and dash.deal_of[key] or dash.view == 'snipes' and ns.snipe_age_deal(key) or nil, bought_deals[key], key == dash.selected)

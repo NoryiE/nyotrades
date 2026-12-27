@@ -183,6 +183,15 @@ local function tooltip_link(tooltip, data)
     return link
 end
 
+-- The piece a row of ours shows in the tooltip: gear with an ending, set by its item key as the auction house
+-- says it (Window\Rows.lua). The link such a tooltip has may name the plain item only, without the bonus IDs
+-- the piece's prices are under, so the row tells the key it knows the piece by while the mouse is on it:
+-- owner (the row), id (the item), key (nil: not known, nothing told). Without arguments: none any more.
+local told
+function ns.tooltip_tell(owner, id, key)
+    told = owner and id and key and {owner = owner, id = id, key = key} or nil
+end
+
 local function add_lines(tooltip, data)
     if tooltip ~= GameTooltip and tooltip ~= ItemRefTooltip then
         return
@@ -198,6 +207,14 @@ local function add_lines(tooltip, data)
     local key, item_id = nil, nil
     if link then
         key, item_id = ns.link_key(link)
+    end
+    -- (a piece a row of ours shows, while the tooltip is that row's: the key the row told, where the link
+    -- says the plain item or nothing; a link that says an ending itself is taken at its word)
+    if told and tooltip == GameTooltip and tooltip.GetOwner and tooltip:GetOwner() == told.owner then
+        local id = item_id or type(data) == 'table' and not secret(data.id) and type(data.id) == 'number' and data.id or nil
+        if id == told.id and (not key or key == tostring(id)) then
+            key, item_id = told.key, id
+        end
     end
     if not key then
         return

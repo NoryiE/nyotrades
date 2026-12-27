@@ -109,11 +109,20 @@ end
 -- a row of the way: its step at the left; an alternative's: taken for the step, which stays the one shown
 local function step_click(self)
     local other = self.other
+    local recipe, from = self.recipe, self.from
     if other then
-        ns.skill_take(ns.frame.skill.plan.steps[ns.frame.skill.at], other)
+        local step = ns.frame.skill.plan.steps[ns.frame.skill.at]
+        ns.skill_take(step, other)
         ns.frame.skill.taken = true
+        -- (the choice taken back: the first of the way's own steps for these points is shown, whichever of them
+        -- was clicked)
+        for _, its in ipairs(other.best and step.others or {}) do
+            if its.best == 'first' then
+                recipe, from = its.one.recipe.id, its.from
+            end
+        end
     end
-    state.skill_pick = {recipe = self.recipe, from = self.from}
+    state.skill_pick = {recipe = recipe, from = from}
     ns.draw()
 end
 
@@ -671,8 +680,8 @@ local function set_in(row, nested)
     row.nested = nested
     local by = nested and SET_IN or 0
     row.nest:SetShown(nested)
+    -- (as wide as a step's: the name is set in as far, and "am besten" was cut short in less)
     row.range:SetPoint('LEFT', row.at.range + by, 0)
-    row.range:SetWidth(CELLS[1][2] - by)
     row.icon:SetPoint('LEFT', row.at.name + by, 0)
     row.name:SetPoint('LEFT', row.at.name + by + ICON + 4, 0)
     row.name:SetWidth(CELLS[2][2] - by - ICON - 4)
@@ -706,8 +715,10 @@ local function draw_way(page)
             row.trust:SetText(line.trust and dash.VERDICT_COLOR[line.verdict] .. line.trust .. '|r' or L.SK_N_NO_SALE)
         end
         if other then
-            -- (the one the way itself would take, under a step the player chose: named as that before all else)
-            row.range:SetText(other.best and L.SK_BEST or other.to < chosen.to and format(L.SK_ALSO_TO, other.to) or other.verdict == 'skip' and L.SK_ALSO_RISKY or L.SK_ALSO)
+            -- (what the way itself would take, under a step the player chose: named as that before all else, and
+            -- the steps it would go on with for these points)
+            row.range:SetText(other.best == 'next' and L.SK_THEN or other.best and L.SK_BEST or other.to < chosen.to and format(L.SK_ALSO_TO, other.to)
+                or other.verdict == 'skip' and L.SK_ALSO_RISKY or L.SK_ALSO)
             row.cost:SetText(cost_text(other.total))
         elseif line then
             row.range:SetText(line.from .. ' \226\128\147 ' .. line.to)

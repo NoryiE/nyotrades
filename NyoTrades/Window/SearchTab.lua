@@ -26,6 +26,8 @@ local function fill_result(row, key, result)
     local off = ns.result_off(result)
     local cells = row.cells
     row.key, row.link = key, 'item:' .. result.id
+    -- (gear with an ending: the tooltip is of that piece, not of the plain item; Rows.lua)
+    row.piece = type(result.itemKey) == 'table' and (result.itemKey.itemSuffix or 0) ~= 0 and result or nil
     row.icon:SetTexture(info and info.icon or QUESTION_MARK)
     row.chosen:SetShown(key == dash.selected)
     row.plot:Hide()

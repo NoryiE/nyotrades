@@ -1088,10 +1088,41 @@ function ns.skill_take(step, other)
         end
     end
     was = was or step.one.recipe.id
-    if other.one.recipe.id ~= was then
+    -- (.best: a step of the way's own for these points: the choice taken back. Any other is taken, the recipe the
+    -- first choice replaced too: the way may take another for these points by now)
+    if not other.best then
         kept[#kept + 1] = {recipe = other.one.recipe.id, from = step.from, to = other.to, was = was}
     end
     ns.state.skill_own[line] = kept
+end
+
+-- The steps the way itself takes for a step's points that the player gave to a recipe of their choice: the way
+-- worked out once more without the choices in these points (the others stay), and of it the steps that serve any
+-- of them. (ns.skill_others names them under the step, each by its own figures: the one recipe the choice
+-- replaced, reckoned "as far as it reaches, the rest by the step's own recipe", read dearer than the step it was
+-- better than, and another amount under each choice: the player's screenshots of 2026-12-27.) The candidates
+-- keep the weights the way shown was chosen by (Learn.lua goes by them)
+local trusted_path
+local function own_way(plan, step)
+    local own, weights, out = {}, {}, {}
+    for _, choice in ipairs(plan.own or {}) do
+        if not (choice.to > step.from and choice.from < step.to) then
+            own[#own + 1] = choice
+        end
+    end
+    for _, one in ipairs(plan.candidates) do
+        weights[one] = one.weight
+    end
+    local path = trusted_path({skill = plan.level, most = plan.most, candidates = plan.candidates, own = own})
+    for _, one in ipairs(plan.candidates) do
+        one.weight = weights[one]
+    end
+    for _, its in ipairs(path.steps) do
+        if its.to > step.from and its.from < step.to then
+            out[#out + 1] = its
+        end
+    end
+    return out
 end
 
 -- The other recipes for a step's points, MOST_OTHERS at most, by the step's own points: {{one, from, to (less than
@@ -1099,8 +1130,12 @@ end
 -- it nowhere else), total (what all the step's points cost with it, the rest by the step's own recipe), per (a point), learn (nil: known by then), trust, verdict, risks (nil: no sale counts), saves
 -- (what it costs less than the step for as many points; below 0: more)}}, .left (the one cheaper on paper alone:
 -- its sale is what the choice does not count in full), .safer (the first whose sale is not risky, for all the
--- points). Those not risky first, by what the choice counts. The recipe the player took another for (.best = true:
--- what the way itself takes for these points; a click on it takes the choice back) and .left are always among them.
+-- points). Those not risky first, by what the choice counts. .left is always among them. Under a step the player
+-- chose, before them, the way's own steps for these points (own_way: .best = 'first', then 'next'; each for the
+-- points of the step it serves, by its own figures alone as that way reckons them, so total is its cost: together
+-- they are what the way itself pays for the step's points, whatever the choice; a click on one takes the choice back). None of their
+-- recipes stands among the others then (.safer can still be one). Where the way has none there, the recipe the
+-- choice replaced is kept among the others instead (.best = 'first').
 -- One pass over the candidates; kept with the step (SkillPage.lua)
 local MOST_OTHERS = 3
 function ns.skill_others(plan, at)
@@ -1122,26 +1157,37 @@ function ns.skill_others(plan, at)
             was, was_from = choice.was, max(choice.from, step.from)
         end
     end
+    local own, taken = was and own_way(plan, step) or {}, {}
+    for _, its in ipairs(own) do
+        taken[its.one] = true
+    end
+    -- a recipe's figures for points of the step, and the pieces of them counted as sold. before: what is sold of
+    -- its item apart from them (a day's sales less that is their room; their trust is of both); learn: as the
+    -- entry's (nil: known by then); price: what learning it costs in them
+    local function figures(one, from, to, before, learn, price)
+        local sum = 0
+        for skill = from, to - 1 do
+            sum = sum + makings_at(one, skill, plan.level)
+        end
+        local other = {one = one, from = from, to = to, points = to - from, makings = whole(sum), learn = learn}
+        local pieces, lot = other.makings * one.yield, 0
+        if one.sale and one.sale > one.vendor then
+            lot = min(pieces, max(0, floor(one.sold or 0) - before))
+        end
+        other.cost = other.makings * one.cost - pieces * one.vendor - (lot > 0 and lot * (one.sale - one.vendor) or 0) + price
+        if lot > 0 then
+            other.trust, other.verdict, other.risks = trust_of(one, lot + before)
+        end
+        other.total, other.per = other.cost, other.cost / other.points
+        return other, lot
+    end
     local all, out = {}, {}
     for _, one in ipairs(plan.candidates) do
         local from = one.recipe.id == was and one.from > step.from and was_from or step.from
         if one ~= step.one and one.from <= from and one.last >= from then
-            local to, sum = min(step.to, one.last + 1), 0
-            for skill = from, to - 1 do
-                sum = sum + makings_at(one, skill, plan.level)
-            end
-            local other = {one = one, from = from, to = to, points = to - from, makings = whole(sum), learn = not known[one] and one.learn or nil}
-            local pieces, lot = other.makings * one.yield, 0
-            if one.sale and one.sale > one.vendor then
-                lot = min(pieces, max(0, floor(one.sold or 0) - (sold[one.item] or 0)))
-            end
-            other.cost = other.makings * one.cost - pieces * one.vendor - (lot > 0 and lot * (one.sale - one.vendor) or 0)
-                + (one.learn and not learned[one] and one.learn.cost or 0)
-            if lot > 0 then
-                other.trust, other.verdict, other.risks = trust_of(one, lot + (sold[one.item] or 0))
-            end
+            local to = min(step.to, one.last + 1)
+            local other, lot = figures(one, from, to, sold[one.item] or 0, not known[one] and one.learn or nil, one.learn and not learned[one] and one.learn.cost or 0)
             -- (all the step's points: those it does not serve by the step's own recipe, whose price stays to be paid)
-            other.total = other.cost
             if other.points < step.points then
                 local mine, front, back = step.one, 0, 0
                 for skill = step.from, from - 1 do
@@ -1155,7 +1201,6 @@ function ns.skill_others(plan, at)
                 other.total = other.cost + makings * (mine.cost - mine.yield * mine.vendor) - (left > 0 and left * (mine.sale - mine.vendor) or 0)
                     + (step.learn and step.learn.cost or 0)
             end
-            other.per = other.cost / other.points
             other.judged = other.per + (lot > 0 and lot * (one.sale - one.vendor) * (1 - weight_of(other.trust, other.verdict)) or 0) / other.points
             other.saves = (step.cost / step.points - other.per) * other.points
             all[#all + 1] = other
@@ -1173,8 +1218,8 @@ function ns.skill_others(plan, at)
     end)
     local fixed = {}
     for _, other in ipairs(all) do
-        if other.one.recipe.id == was then
-            fixed[other], other.best = true, true
+        if #own == 0 and other.one.recipe.id == was then
+            fixed[other], other.best = true, 'first'
         end
         if other.trust and other.verdict ~= 'good' and other.saves >= 1 and other.to == step.to and not (out.left and out.left.saves >= other.saves) then
             out.left = other
@@ -1186,12 +1231,23 @@ function ns.skill_others(plan, at)
     if out.left then
         fixed[out.left] = true
     end
-    local room = MOST_OTHERS
-    for _ in pairs(fixed) do
-        room = room - 1
+    -- (the way's own steps first, each for the points of the step it serves, as that way itself reckons them: the
+    -- day's sales the steps before it leave it there, its recipe's price where it begins in these points. So one
+    -- that lies within the step reads its own figures, and none depends on what the player took. They take the
+    -- room of one)
+    for i, its in ipairs(own) do
+        local from = max(its.from, step.from)
+        local learn = from == its.from and its.learn or nil
+        local other = figures(its.one, from, min(its.to, step.to), (its.lot or 0) - (its.sold or 0), learn, learn and learn.cost or 0)
+        other.best = i == 1 and 'first' or 'next'
+        out[#out + 1] = other
+    end
+    local room = MOST_OTHERS - (#own > 0 and 1 or 0)
+    for other in pairs(fixed) do
+        room = room - (taken[other.one] and 0 or 1)
     end
     for _, other in ipairs(all) do
-        if fixed[other] or room > 0 then
+        if not taken[other.one] and (fixed[other] or room > 0) then
             out[#out + 1], room = other, room - (fixed[other] and 0 or 1)
         end
     end
@@ -1208,7 +1264,7 @@ local SEARCHES = 3
 local function sure_weight(trust, verdict)
     return verdict == 'skip' and 0 or weight_of(trust, verdict)
 end
-local function trusted_path(input)
+function trusted_path(input)
     local share = nt.DEAL_RULES.made_share
     for _, one in ipairs(input.candidates) do
         local trust, verdict = trust_of(one, max(1, one.yield, floor((one.sold or 0) * share)))
