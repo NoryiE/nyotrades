@@ -3,8 +3,8 @@
 --   left      the next step, or the one clicked at the right (state.skill_pick; "Step 3 of 6", its bar at the skill
 --             it begins at, what is held less what the steps before it use up, "Create" off): what to make, how
 --             often, from which skill to which, what must be learned for it first, the bar of its skill ranges
---             (ns.build_point_bar, the recipe's column's too), what the step costs (with the fewest and the most
---             makings too, where a point is not sure: ns.skill_cost_at), what is to be spent on it now,
+--             (ns.build_point_bar, the recipe's column's too), what the step costs (and between which two
+--             costs it mostly lies, where a point is not sure: ns.skill_cost_range), what is to be spent on it now,
 --             what selling gives back and how many sell a day, how far that is to be trusted (as the deals say it),
 --             the advice what to do with the pieces (ns.skill_advice: list, try, vendor; none: no line), the
 --             sentences (what the sale does, what speaks against it, the safer or the cheaper but uncertain other
@@ -623,10 +623,15 @@ local function draw_step(side, plan, at)
     place_left(side, ns.draw_point_bar(side.bar, one.recipe, later and step.from or plan.level, later or nil), lines)
     ns.draw_page_item(side, one.recipe, one.item)
     side.make:SetText(low and format(L.SK_MAKE_MOSTLY, step.makings, low, high, step.from, step.to) or format(L.SK_MAKE, step.makings, step.from, step.to))
-    -- (what the step costs, the figure of its row in the way; where a point of it is not sure, what it costs with
-    -- the fewest and with the most makings it mostly takes, in that order: a step that gains reads the same way)
+    -- (what the step costs, the figure of its row in the way; where a point of it is not sure, the two costs it
+    -- mostly lies between, from the fewest to the most makings it mostly takes: ns.skill_cost_range, so the step's
+    -- own cost always lies within. A step that gains reads the same way)
     local cost = cost_text(step.cost)
-    side.step_cost.value:SetText(low and format(L.SK_COST_MOSTLY, cost, cost_text(ns.skill_cost_at(step, low)), cost_text(ns.skill_cost_at(step, high))) or cost)
+    local least, most
+    if low then
+        least, most = ns.skill_cost_range(step, low, high)
+    end
+    side.step_cost.value:SetText(low and format(L.SK_COST_MOSTLY, cost, cost_text(least), cost_text(most)) or cost)
     local sells = (step.sold or 0) > 0
     side.proceeds.value:SetText(sells and format(L.SK_BACK, nt.money(step.returned), nt.sold_text(one.sold)) or nt.money(step.returned))
     side.trust.value:SetText(step.trust and dash.trust_text(step) or GRAY .. L.SK_NO_SALE .. '|r')

@@ -794,6 +794,30 @@ function ns.skill_cost_at(step, makings)
     return makings * one.cost - returned + (step.learn and step.learn.cost or 0)
 end
 
+-- Between which two costs a step mostly lies: the least and the most of ns.skill_cost_at from the fewest (low) to
+-- the most (high) makings it mostly takes. The most is at one of the two ends. The least need not be: where a sale
+-- brings more than a making costs, each making lowers the cost while the day's sales last and raises it after, so
+-- the least is where they run out (the player's screenshot of 2026-12-28: a gain of 4g 23s read "mostly 1g 74s to
+-- 3g 28s", the two ends alone). In the order of the ends: the fewest makings' cost first where it is the most,
+-- else the least first; where the cost only rises or only falls, the two ends as they are
+function ns.skill_cost_range(step, low, high)
+    local first, last = ns.skill_cost_at(step, low), ns.skill_cost_at(step, high)
+    local least = min(first, last)
+    if step.sold then
+        local one = step.one
+        local room = max(0, floor(one.sold or 0) - step.lot + step.sold) / one.yield
+        for _, makings in ipairs({floor(room), ceil(room)}) do
+            if makings > low and makings < high then
+                least = min(least, ns.skill_cost_at(step, makings))
+            end
+        end
+    end
+    if first >= last then
+        return first, least
+    end
+    return least, last
+end
+
 -- (the items the game has not told of yet, whose price at a vendor or name came to be asked: once one comes,
 -- all is worked out anew; ns.skill_news. failed: those it said it cannot load, which are not asked for again
 -- till the next reload: asking brings the same answer, and with it the next working out, without end)

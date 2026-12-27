@@ -1,5 +1,5 @@
 {
- "version": "0.8.2",
+ "version": "0.8.3",
  "files": {
   "NyoTrades/Advisor.lua": "4839b278ed7517e7b6db75d33d94fe920934ec31b83574de871311b890e4fc2f",
   "NyoTrades/Auctions.lua": "9e0bf889f3c87b9fcfc594f12b89267046f44b00fc6900079a201dcbabf48fa7",
@@ -31,8 +31,8 @@
   "NyoTrades/Locales/deDE.lua": "3fc1f217a7a983167b53c57a6bf40a32ad2fbeb3f5257751a5cd13477bdff128",
   "NyoTrades/Locales/enUS.lua": "50588f3bbddf0201c5b6ab43ab455b841ae7ff95ab6b7c78ef2269b6ff08c228",
   "NyoTrades/Made.lua": "b1008b3c7d5e6e6b670a323103a3f068ef1f5c345bcc00a17b733faad187e17d",
-  "NyoTrades/NyoTrades.lua": "debc39031e5b190dcdc409917255514e22232359c7e97a45c7497f81f2b6889d",
-  "NyoTrades/NyoTrades.toc": "a8e4b180f01a74a717b37acde695c4146c526ae0a3d9943877104e4c86dd033e",
+  "NyoTrades/NyoTrades.lua": "b7b8b7352c896c71010b24622f06bd105e0f7bb8b04789a4bf63912977cd59b6",
+  "NyoTrades/NyoTrades.toc": "cd2414f9d5aea1421e32d4f4535f09189112fca3f392686020215eef84f1f932",
   "NyoTrades/Pieces.lua": "b95f60d035c3bf26ed9f2bd328ebeccf469899de76fed99f2f45aee3196e5c12",
   "NyoTrades/Plan.lua": "cf689f0c71326637625b26dd5a423908925a2f576b376289ff3a662297cc5e06",
   "NyoTrades/Prices.lua": "1244aef2906d035a222a16f2db7ebce53aad46dbece397b0ab62edfdb4767450",
@@ -121,7 +121,7 @@
   "NyoTrades_Mail/Inbox.lua": "77acb2905bdd7a92d9173440c11eb7ab488db9d9b8bc128964b074d88c861d4a",
   "NyoTrades_Mail/Locales/deDE.lua": "d8f70b2e7fe0f52c861745705ef3bcd50289af9a2732b7a2561db8588c09d594",
   "NyoTrades_Mail/Locales/enUS.lua": "cea9deee899118bc53d2960a642e1ac96440d01e51d896670a7a203fafe1af74",
-  "NyoTrades_Mail/NyoTrades_Mail.toc": "f4800fc7c354365e4e9cca4cb29d2fd57fb687535cf5a38f84b0590898d615fd",
+  "NyoTrades_Mail/NyoTrades_Mail.toc": "a36c6c36d01354c5a89545845654507059d68a5962b3efd0904341eabfca8e39",
   "NyoTrades_Mail/Park.lua": "2d6cb1f77f2664673401073256b5f8750a353bbdcda6943583b193321f762f21",
   "NyoTrades_Mail/Send.lua": "4ef8773cef51c016452a902f8b88c38c0520ac3736de6eb0c0d7f93c2f437836",
   "NyoTrades_Mail/Take.lua": "f5ef722788a9013d7340cf3a74a6b96feb74d9475e8186b73ab3d73a4905a5d5",
@@ -142,7 +142,7 @@
   "NyoTrades_Professions/Locales/deDE.lua": "42ad8c3ffdb1b2b79dc0fbbe7bff81fd973bfd47f1d985015170c91fd32f07c1",
   "NyoTrades_Professions/Locales/enUS.lua": "28544b82e7ac598ac41a4396c115f84151a1c3aa335e2d6d5c2492e54428f4d3",
   "NyoTrades_Professions/Market.lua": "bcedcb160d9cc2b7d713a8bf53aaedc30dbc95c72cb86c42e7170c677a70c98d",
-  "NyoTrades_Professions/NyoTrades_Professions.toc": "f7664d2033bb3c948b76f3b09c9e513648ea4612c01e4ef714036a80e6e917fb",
+  "NyoTrades_Professions/NyoTrades_Professions.toc": "8448fd4d9d717243a84bd303b31ae1a8c1e0b8dbb16af7603a34094e1dad9033",
   "NyoTrades_Professions/Overview.lua": "4d00628c6192f258a1c140192f9583ca917c322a5922e6290f6fc2bd8ef46a85",
   "NyoTrades_Professions/Park.lua": "7c4650315c4038fb5ffbac414460c6946d03af59801a4cfed0dbe945aec97c45",
   "NyoTrades_Professions/Recipes/Forever.lua": "b4e7c685cee96647ac0420b31cad0871f2b5a970d9ace61d642ba83972b07f98",
@@ -152,8 +152,8 @@
   "NyoTrades_Professions/Retail/List.lua": "755e8f938b536687907dd9eac326fe4c6086067d9d9d378a09a158dc9c8171ce",
   "NyoTrades_Professions/Retail/Quality.lua": "1afc59f838757ebf66b081aa06528f95c381f4eef062641c32f409d24b470820",
   "NyoTrades_Professions/Retail/Worth.lua": "2b9c91c35b8f4b682a250c5032d1d19121ccc40e58878e1a1165217bf6b3eaff",
-  "NyoTrades_Professions/Skill.lua": "c4814b331176cf929d5e9bdf18aea2540cefa94e4de1b3ff55588a0e845150c1",
-  "NyoTrades_Professions/SkillPage.lua": "ca363f1a3b8cfef891d0c73fdb2a45e33d3ab5a49edd7266bba3ca1a4ef6bbb1",
+  "NyoTrades_Professions/Skill.lua": "57d1861254a2532f4a6d15a53acdd6fe2b70aad704e2756e95cd3fecf9752f85",
+  "NyoTrades_Professions/SkillPage.lua": "4be312dab96db6d9d33d5351849425b2fe19e6cd2f4c3b6d688e49666edf5981",
   "NyoTrades_Professions/Spells.lua": "3f48d888f96cf01e683c21d3aaf801f21141ed972a6e701c68e15fdd10d9329e",
   "NyoTrades_Professions/Trainer.lua": "952ca5a7a0ef2d6e90841e8c5ae6692872cc281fe0eb1ceaa91964e7990ea6ae"
  }
