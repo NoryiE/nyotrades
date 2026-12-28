@@ -1005,6 +1005,11 @@ local function build()
         if event == 'GET_ITEM_INFO_RECEIVED' and dash.selected and row_item(dash.selected) == id then
             ours = true
         end
+        -- (the search: a result of gear with an ending whose key waits for a name of this item; Search.lua,
+        -- ns.search_key)
+        if event == 'GET_ITEM_INFO_RECEIVED' and dash.view == 'search' and ns.search_awaits(id) then
+            ours = true
+        end
         if ours and not waiting then
             waiting = true
             C_Timer.After(.2, function()

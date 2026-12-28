@@ -508,11 +508,12 @@ local function new_row(parent, index)
             -- (a result that is gear with an ending: the tooltip of that very piece, by its item, level and
             -- ending as the auction house says them; the plain item's link would show the piece without its
             -- ending, and our lines would look for prices the plain item does not have. The row tells them
-            -- the key the piece's prices are under, where that is known: Tooltip.lua, ns.tooltip_tell)
+            -- the key the piece's prices are under, where a listing's link or its name has told it:
+            -- Search.lua, ns.search_key; Tooltip.lua, ns.tooltip_tell)
             local piece = self.piece
             local item_key = piece and piece.itemKey
             if item_key and GameTooltip.SetItemKey then
-                ns.tooltip_tell(self, piece.id, piece.key)
+                ns.tooltip_tell(self, piece.id, ns.search_key(piece))
                 GameTooltip:SetItemKey(item_key.itemID, item_key.itemLevel or 0, item_key.itemSuffix or 0,
                     C_AuctionHouse.GetItemKeyRequiredLevel and C_AuctionHouse.GetItemKeyRequiredLevel(item_key) or nil)
             else
@@ -732,7 +733,7 @@ do
             if cell == 2 then return result.price > 0 and result.price or nil end
             if cell == 3 then return ns.result_off(result) end
             if cell == 4 then return result.units end
-            if cell == 5 then return sold_of(result.id, result.key) end
+            if cell == 5 then return sold_of(result.id, ns.search_key(result)) end
         end,
         auctions = function(cell, key)
             local auction = dash.auction_of[key]

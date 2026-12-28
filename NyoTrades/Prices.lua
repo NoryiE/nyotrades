@@ -4,8 +4,8 @@
 local _, ns = ...
 local L = ns.L
 
-local floor, min, max, tonumber, type, pairs = floor, min, max, tonumber, type, pairs
-local strmatch, gmatch, gsub, strrep, concat = strmatch, gmatch, gsub, string.rep, table.concat
+local floor, min, max, tonumber, type, pairs, next, pcall = floor, min, max, tonumber, type, pairs, next, pcall
+local strmatch, strfind, gmatch, gsub, strrep, concat = strmatch, strfind, gmatch, gsub, string.rep, table.concat
 
 local DAY = 86400
 local SCHEMA = 1
@@ -498,6 +498,71 @@ function ns.own_house()
     if fresh(own) and not own.alone then
         return own
     end
+end
+
+-- The keys with bonus IDs (gear with an ending, "4575:12726") the own house holds of an item, by its ID (a
+-- number): a list, not to be changed, empty where there are none; nil while that is not known yet.
+-- It rests on an index over the house's items, made at the first asking and kept with the house
+-- (house.ending_keys = {of ([item ID] = {keys}), done}). A house has some 85000 keys and one walk over them
+-- takes about 50 ms, which is seen as a hitch, so it is made in parts, ENDINGS_STEP keys at most in a frame,
+-- the first in the frame after the asking (who asks is drawing the window); once it is done the window is
+-- drawn again, once. A part goes on from the last key of the one before (next), which needs a table no key
+-- is added to: nothing writes into the fetcher's items after login (gear_out, at login and on Retail only,
+-- takes keys out before anyone asks). The addon's own history as a house (seen_as_house) is written to while
+-- playing and has plain IDs only: never walked, nor is anything where gear is not judged or the house is
+-- too old, all of which have an empty list at once. A part that fails ends the index as an empty one for the
+-- session, without another try.
+local ENDINGS_STEP = 5000
+local NO_KEYS = {}
+local function endings_part(items, of, last)
+    for _ = 1, ENDINGS_STEP do
+        local key = next(items, last)
+        if key == nil then
+            return nil
+        end
+        last = key
+        if type(key) == 'string' and strfind(key, ':', 1, true) then
+            local id = key_id(key)
+            if id then
+                local list = of[id]
+                if not list then
+                    list = {}
+                    of[id] = list
+                end
+                list[#list + 1] = key
+            end
+        end
+    end
+    return last
+end
+local function endings_after(house, index, last)
+    C_Timer.After(0, function()
+        local ok, at = pcall(endings_part, house.items, index.of, last)
+        if ok and at ~= nil then
+            endings_after(house, index, at)
+            return
+        elseif not ok then
+            index.of = {}
+        end
+        index.done = true
+        -- (the window's files come after this one)
+        if ns.watch_refresh then
+            ns.watch_refresh()
+        end
+    end)
+end
+function ns.ending_keys(id)
+    local house = GEAR and ns.own_house()
+    if not house then
+        return NO_KEYS
+    end
+    local index = house.ending_keys
+    if not index then
+        index = {of = {}, done = false}
+        house.ending_keys = index
+        endings_after(house, index)
+    end
+    return index.done and (index.of[id] or NO_KEYS) or nil
 end
 
 -- What Forever AH knows of an item in the own house (fetcher/known.py; source: Forever AH,

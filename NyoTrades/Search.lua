@@ -198,6 +198,57 @@ function ns.search_info(result)
     return result.info
 end
 
+-- The price key a result's row shows its figures and its tooltip by: its own (result.key), else, of gear
+-- with an ending whose key is not learned yet (endings, below), the one of the data's keys of its item that
+-- the game names as it names the result: each ending has its own name (Pieces.lua, ns.piece_pick, finds a
+-- piece the other way round so). nil where none or several are named so, and while that cannot be said
+-- yet: names still loading, or the data's keys being gathered (Prices.lua, ns.ending_keys); the window is
+-- drawn again when they are there. Decided once a result and kept with it (result.named: the key, or false).
+-- For what is shown only: result.key stays nil, so that nothing is bought, booked, watched or read under
+-- a key only a name gave, and the click that reads a listing's link still learns the key for good.
+-- (awaited: the items a name of whose data keys the game is still loading. The window hears of items of
+-- the rows it shows by the rows' own keys, which a result's is none of, and under an order by a figure the
+-- waiting result may not be among the rows shown at all: so it asks here, ns.search_awaits.)
+local awaited = {}
+function ns.search_key(result)
+    if result.key then
+        return result.key
+    end
+    local item_key = result.itemKey
+    if not GEAR or type(item_key) ~= 'table' or (item_key.itemSuffix or 0) == 0 then
+        return nil
+    end
+    if result.named == nil then
+        local info = ns.search_info(result)
+        local keys = info and ns.ending_keys(result.id)
+        if not keys or not ns.item_info then
+            return nil
+        end
+        local fit, count = nil, 0
+        for _, key in ipairs(keys) do
+            local name = ns.item_info(key)
+            if not name then
+                awaited[result.id] = true
+                return nil
+            elseif name == info.name then
+                fit, count = key, count + 1
+            end
+        end
+        result.named = count == 1 and fit or false
+    end
+    return result.named or nil
+end
+
+-- Whether a result's key waits for a name of this item's data keys (ns.search_key), said once: the item
+-- has come, the window draws again (Window\Frame.lua), and a name still missing then is waited for anew.
+function ns.search_awaits(id)
+    if id ~= nil and awaited[id] then
+        awaited[id] = nil
+        return true
+    end
+    return false
+end
+
 -- The categories the game's own auction house browses by: its own table (each {name, subCategories,
 -- filters, implicitFilter}), there once its window is loaded; nil before. Read as Trade Prince reads
 -- it (core/scan.lua, category_filters; MIT licence).
@@ -261,9 +312,10 @@ function ns.search(text, by)
 end
 
 -- The price key of gear with an ending, by "id.ending" as a browse says it. A browse does not say the
--- bonus IDs the data's key is made of; an auction's link does (ns.link_key). So it is learned when
--- the listings of such an item are read, and kept (NyoTradesDB.endings): from then on its rows have
--- their prices in the list too.
+-- bonus IDs the data's key is made of; an auction's link does (ns.link_key). So it is learned for good when
+-- the listings of such an item are read, and kept (NyoTradesDB.endings): from then on its rows have that
+-- key. Until then a row's figures and tooltip, and nothing else, go by the key its name gives
+-- (ns.search_key, above), which is never written here.
 local function endings()
     if type(NyoTradesDB) ~= 'table' then
         return {}
@@ -285,13 +337,18 @@ function take()
         local item_key = row.itemKey
         if item_key and item_key.itemID then
             local old = results and results[#list + 1]
+            local same = old and same_key(old.itemKey, item_key)
             list[#list + 1] = {itemKey = item_key, id = item_key.itemID,
                 row = 'r' .. item_key.itemID .. '.' .. (item_key.itemSuffix or 0) .. '.' .. (item_key.itemLevel or 0) .. '.' .. (item_key.battlePetSpeciesID or 0),
                 price = row.minPrice or 0, units = row.totalQuantity or 0,
                 -- (gear without a price in this game: no key, as a piece whose ending is not known; Prices.lua)
                 key = (item_key.itemSuffix or 0) == 0 and (GEAR or not ns.unpriced_gear(item_key.itemID)) and tostring(item_key.itemID)
                     or (item_key.itemSuffix or 0) ~= 0 and known[item_key.itemID .. '.' .. item_key.itemSuffix] or nil,
-                info = old and same_key(old.itemKey, item_key) and old.info or nil}
+                info = same and old.info or nil}
+            -- (what its name said of its key, false among it: ns.search_key)
+            if same then
+                list[#list].named = old.named
+            end
         end
     end
     -- (browsed anew for more: what was here stays until as much has come again)

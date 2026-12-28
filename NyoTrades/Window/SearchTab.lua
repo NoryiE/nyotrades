@@ -13,16 +13,19 @@ local colored_name, text, fill, sold_cell = dash.colored_name, dash.text, dash.f
 
 -- a row of the search: what the auction house says of the item right now
 -- how far a result's lowest price is from what the item usually goes for, in percent; nil when
--- nothing says what that is (gear with an ending has no prices of its own). Held against the price
--- level (Level.lua, ns.level_price): a falling item is not cheap against the mean of a week ago.
+-- nothing says what that is (gear with an ending whose key neither a listing's link nor its name has
+-- told: Search.lua, ns.search_key). Held against the price level (Level.lua, ns.level_price): a falling
+-- item is not cheap against the mean of a week ago.
 function ns.result_off(result)
-    local usual = result.key and result.price > 0 and ns.level_price(result.key)
+    local key = ns.search_key(result)
+    local usual = key and result.price > 0 and ns.level_price(key)
     return usual and usual > 0 and floor((result.price / usual - 1) * 100 + .5) or nil
 end
 
 local function fill_result(row, key, result)
     local info = ns.search_info(result)
-    local tsm = result.key and ns.tsm(result.id, result.key)
+    local price_key = ns.search_key(result)
+    local tsm = price_key and ns.tsm(result.id, price_key)
     local off = ns.result_off(result)
     local cells = row.cells
     row.key, row.link = key, 'item:' .. result.id
