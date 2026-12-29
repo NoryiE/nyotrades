@@ -850,6 +850,10 @@ local function item_facts(id)
     return type(pays) == 'number' and pays > 0 and pays or 0, bind == BIND_PICKUP
 end
 ns.item_facts = item_facts
+-- what a vendor pays for a piece alone, as above (the recipe's column: Advice.lua)
+function ns.vendor_pays(id)
+    return (item_facts(id))
+end
 
 -- how many of an item the bags hold (the bank does not count: a recipe is learned from the bags)
 local function carried(id)

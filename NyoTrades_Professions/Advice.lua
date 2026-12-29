@@ -12,7 +12,9 @@
 --                  saying a figure said before, nor what the market's column says of the product while it
 --                  shows it (Market.lua: its words handed to craft_notes, which leaves out what they say). A
 --                  material's name is said once; after it, "the material".
---   the figures    "One making" and "Sales"; where the column has no room for all, rows go from the
+--   the figures    "One making" (all its materials bought: what it brings, what they cost, the profit
+--                  at the auction house and at a vendor), "With your stock" (the materials held counted,
+--                  only where some are) and "Sales"; where the column has no room for all, rows go from the
 --                  least important up (RANK below), never one sentence of several; where the sentences
 --                  would end below the column's room, none of them nor of the figures is shown
 -- All of it from NyoTrades' row of the recipe as List.lua's rows hold it (one working out of the
@@ -37,14 +39,17 @@ local GREEN, ORANGE, RED, GRAY, HEADING = dash.GREEN, dash.ORANGE, dash.RED, das
 
 local MOST_SENTENCES = 3
 -- the word's width at the head's right, a figure line's height, the lines kept for them, the gaps
-local WORD_WIDTH, FIGURE_HEIGHT, FIGURES, GAP = 120, 14, 12, 6
+local WORD_WIDTH, FIGURE_HEIGHT, FIGURES, GAP = 120, 14, 13, 6
 -- a letter's width and a line's height of the sentences guessed, where the game does not say how high
 -- they stand yet (an estimate)
 local LETTER_WIDTH, WORDS_LINE = 5.5, 13
--- The figures' importance, the first kept longest: the profit of a making, what it brings against the
--- materials sold, what it brings, what sells a day, what the materials held bring sold, what the
--- materials cost to buy, the skill point's chance, how long a making takes to sell
-local RANK = {profit = 1, vs_sell = 2, brings = 3, sold = 4, held = 5, buy = 6, skill = 7, sells_in = 8}
+-- The figures' importance, the first kept longest: the profit of a making sold at the auction house, what
+-- it brings against the materials held sold, its profit with the pieces sold to a vendor, what it brings,
+-- what all its materials cost bought, what sells a day, what the materials held bring sold, what the
+-- missing ones cost to buy, the skill point's chance, how long a making takes to sell
+local RANK = {profit = 1, vs_sell = 2, vendor = 3, brings = 4, cost = 5, sold = 6, held = 7, buy = 8, skill = 9, sells_in = 10}
+-- the headings of the figures' groups (ns.advice_figures)
+local HEAD = {'ADVICE_HEAD_MAKING', 'ADVICE_HEAD_STOCK', 'ADVICE_HEAD_SALES'}
 
 local COLOR = {pays = GREEN, unsold = ORANGE, sell_mats = ORANGE, skill = ORANGE, loses = RED, noprice = GRAY}
 local WORD = {pays = 'ADVICE_PAYS', unsold = 'ADVICE_UNSOLD', sell_mats = 'ADVICE_SELL_MATS', skill = 'ADVICE_SKILL', loses = 'ADVICE_LOSES',
@@ -191,8 +196,9 @@ function ns.advice_words(craft, judge, recipe, told)
     return kind, said
 end
 
--- The figures of a recipe chosen: {{rank, group (1 one making, 2 sales), label, value}} in the order
--- shown; a sum only where every material is in it
+-- The figures of a recipe chosen: {{rank, group (1 one making with all its materials bought, 2 the same
+-- with the materials held counted, 3 sales), label, value}} in the order shown; a sum only where every
+-- material is in it
 function ns.advice_figures(craft, judge, recipe)
     local out = {}
     local function add(key, group, label, value)
@@ -201,34 +207,47 @@ function ns.advice_figures(craft, judge, recipe)
     if judge.brings then
         add('brings', 1, nt.L.D_BRINGS, money(judge.brings))
     end
-    if judge.held > 0 then
-        if judge.held_value then
-            add('held', 1, L.ADVICE_F_HELD, money(judge.held_value))
-        end
-        if judge.buy_cost and judge.buy_cost > 0 then
-            add('buy', 1, L.ADVICE_F_BUY, money(judge.buy_cost))
-        end
-    elseif judge.buy_cost then
-        add('buy', 1, nt.L.D_C_COST, money(judge.buy_cost))
+    -- (what all its materials cost bought, the sum both profits below are of: NyoTrades' row's; where that
+    -- has none and nothing is held, what the judgement counted to buy)
+    local all = craft.cost or judge.held == 0 and judge.buy_cost
+    if all then
+        add('cost', 1, nt.L.D_C_COST, money(all))
     end
     if craft.profit then
-        add('profit', 1, nt.L.D_C_PROFIT, dash.signed(craft.profit))
+        add('profit', 1, L.ADVICE_F_PROFIT_AH, dash.signed(craft.profit))
     end
-    -- (only with materials held: else it would be the profit again)
-    if judge.held > 0 and judge.gap then
-        add('vs_sell', 1, L.ADVICE_F_VS_SELL, dash.signed(judge.gap))
+    -- (the same making with its pieces sold to a vendor: where he pays for them and every material has its
+    -- price; what he pays by Skill.lua's vendor_pays, which has the item asked for where the game has not told
+    -- of it yet: its coming draws this anew, Frame.lua)
+    local pays = craft.cost and craft.item and (craft.yield or 0) > 0 and ns.vendor_pays and ns.vendor_pays(craft.item) or 0
+    if pays > 0 then
+        add('vendor', 1, L.ADVICE_F_PROFIT_VENDOR, dash.signed(floor(craft.yield * pays - craft.cost + .5)))
     end
-    add('sold', 2, nt.L.COL_SOLD, judge.sold and nt.sold_text(judge.sold) or GRAY .. L.ADVICE_FEW_DATA .. '|r')
+    -- (the same making with the materials held counted, a group of its own and only where some are held: what
+    -- those bring sold, what the missing ones cost, what the making brings against selling them; without any
+    -- held it would be the profit again)
+    if judge.held > 0 then
+        if judge.held_value then
+            add('held', 2, L.ADVICE_F_HELD, money(judge.held_value))
+        end
+        if judge.buy_cost and judge.buy_cost > 0 then
+            add('buy', 2, L.ADVICE_F_BUY, money(judge.buy_cost))
+        end
+        if judge.gap then
+            add('vs_sell', 2, L.ADVICE_F_VS_SELL, dash.signed(judge.gap))
+        end
+    end
+    add('sold', 3, nt.L.COL_SOLD, judge.sold and nt.sold_text(judge.sold) or GRAY .. L.ADVICE_FEW_DATA .. '|r')
     -- (how long what one making gives is guessed to take to sell, as NyoTrades' side says it)
     if craft.sell and dash.sell_forecast and dash.forecast_text then
         local reading = nt.live and nt.live(craft.item_key)
         local _, seconds = dash.sell_forecast(craft.item_key, craft.item, craft.sell + 1, craft.yield, reading and reading.tiers)
         if seconds then
-            add('sells_in', 2, nt.L.D_SELLS_IN, dash.forecast_text(seconds, 2 * 86400))
+            add('sells_in', 3, nt.L.D_SELLS_IN, dash.forecast_text(seconds, 2 * 86400))
         end
     end
     if recipe and recipe.skill then
-        add('skill', 2, nt.L.D_C_SKILL, ((dash.DIFFICULTY_COLOR or {})[recipe.difficulty] or '') .. nt.L['CRAFT_SKILL_' .. recipe.difficulty] .. '|r')
+        add('skill', 3, nt.L.D_C_SKILL, ((dash.DIFFICULTY_COLOR or {})[recipe.difficulty] or '') .. nt.L['CRAFT_SKILL_' .. recipe.difficulty] .. '|r')
     end
     return out
 end
@@ -328,7 +347,7 @@ function ns.draw_advice(side, recipe, top, bottom, count, told, spare)
         if keep[i] then
             if figure.group ~= group then
                 group = figure.group
-                line(HEADING .. (group == 1 and L.ADVICE_HEAD_MAKING or L.ADVICE_HEAD_SALES) .. '|r', '')
+                line(HEADING .. L[HEAD[group]] .. '|r', '')
             end
             line(figure.label, figure.value)
         end
