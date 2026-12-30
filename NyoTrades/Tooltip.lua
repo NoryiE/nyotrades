@@ -5,6 +5,7 @@ local _, ns = ...
 local L = ns.L
 
 local floor, max, format, type, pcall, strfind, strmatch, tonumber = floor, max, format, type, pcall, strfind, strmatch, tonumber
+local select, ipairs, tostring = select, ipairs, tostring
 
 local LABEL = {.62, .62, .62}
 local VALUE = {1, 1, 1}
@@ -183,13 +184,60 @@ local function tooltip_link(tooltip, data)
     return link
 end
 
--- The piece a row of ours shows in the tooltip: gear with an ending, set by its item key as the auction house
--- says it (Window\Rows.lua). The link such a tooltip has may name the plain item only, without the bonus IDs
--- the piece's prices are under, so the row tells the key it knows the piece by while the mouse is on it:
--- owner (the row), id (the item), key (nil: not known, nothing told). Without arguments: none any more.
+-- (whether a link can be shown and read as an item's: Window\Rows.lua)
+ns.item_link_usable = usable
+
+-- The piece a row of ours shows in the tooltip: gear with an ending, set by a link of the auction house's or
+-- by its item key (Window\Rows.lua). The link such a tooltip has may name the plain item only, or carry other
+-- bonus IDs than those the piece's prices are under, so the row tells the key it knows the piece by while the
+-- mouse is on it: owner (the row), piece (the result: Search.lua), key (nil: not known yet). Without
+-- arguments: none any more.
 local told
-function ns.tooltip_tell(owner, id, key)
-    told = owner and id and key and {owner = owner, id = id, key = key} or nil
+function ns.tooltip_tell(owner, piece, key)
+    told = owner and piece and {owner = owner, row = piece.row, id = piece.id, key = key} or nil
+end
+
+-- Whether the key of the piece a row shows in the tooltip has become known since the tooltip was made (its
+-- name came late, or a click read its listings): the row makes the tooltip anew then. (By the result's own
+-- name, piece.row: a list that comes again has new results of the same pieces.)
+function ns.tooltip_late(owner, piece, key)
+    return told ~= nil and key ~= nil and told.owner == owner and told.row == piece.row and told.key ~= key
+        and GameTooltip:GetOwner() == owner
+end
+
+-- Our lines for a key's item at the tooltip's end; true where there were any. The first of the keys that has
+-- lines is taken.
+local function put_lines(tooltip, item_id, ...)
+    local lines
+    for i = 1, select('#', ...) do
+        local key = select(i, ...)
+        lines = key and ns.tooltip_lines(key, item_id)
+        if lines and #lines > 0 then
+            break
+        end
+    end
+    if not lines or #lines == 0 then
+        return false
+    end
+    local made = ns.prices_made()
+    tooltip:AddLine(' ')
+    tooltip:AddDoubleLine('NyoTrades', made and format(L.AGO, ns.age_text(ns.now() - made)) or '',
+        TITLE[1], TITLE[2], TITLE[3], LABEL[1], LABEL[2], LABEL[3])
+    for _, line in ipairs(lines) do
+        tooltip:AddDoubleLine(line[1], line[2], LABEL[1], LABEL[2], LABEL[3], VALUE[1], VALUE[2], VALUE[3])
+    end
+    if told and tooltip == GameTooltip then
+        told.lined = true
+    end
+    return true
+end
+
+-- The row's piece is in the tooltip: our lines by the key it told, where the hook below added none (a tooltip
+-- that names its item in a way the hook cannot tell the piece by). Nothing in a tooltip the game left empty.
+function ns.tooltip_told()
+    if told and told.key and not told.lined and (GameTooltip:NumLines() or 0) > 0 then
+        put_lines(GameTooltip, told.id, told.key)
+    end
 end
 
 local function add_lines(tooltip, data)
@@ -208,32 +256,22 @@ local function add_lines(tooltip, data)
     if link then
         key, item_id = ns.link_key(link)
     end
-    -- (a piece a row of ours shows, while the tooltip is that row's: the key the row told, where the link
-    -- says the plain item or nothing; a link that says an ending itself is taken at its word)
-    if told and tooltip == GameTooltip and tooltip.GetOwner and tooltip:GetOwner() == told.owner then
+    -- (a piece a row of ours shows, while the tooltip is that row's: the key the row told before all, so that
+    -- the lines say what the row's own figures do; its link may say the plain item, nothing, or bonus IDs
+    -- nothing is known under)
+    local row_key
+    if told and told.key and tooltip == GameTooltip and tooltip.GetOwner and tooltip:GetOwner() == told.owner then
         local id = item_id or type(data) == 'table' and not secret(data.id) and type(data.id) == 'number' and data.id or nil
-        if id == told.id and (not key or key == tostring(id)) then
-            key, item_id = told.key, id
+        if id == told.id then
+            row_key, item_id = told.key, id
         end
     end
-    if not key then
+    if not (key or row_key) then
         return
     end
-    local lines = ns.tooltip_lines(key, item_id)
-    if #lines == 0 and key ~= tostring(item_id) then
-        -- (bonus IDs in a link that are no ending the auction house lists the item under: its plain prices)
-        lines = ns.tooltip_lines(tostring(item_id), item_id)
-    end
-    if #lines == 0 then
-        return
-    end
-    local made = ns.prices_made()
-    tooltip:AddLine(' ')
-    tooltip:AddDoubleLine('NyoTrades', made and format(L.AGO, ns.age_text(ns.now() - made)) or '',
-        TITLE[1], TITLE[2], TITLE[3], LABEL[1], LABEL[2], LABEL[3])
-    for _, line in ipairs(lines) do
-        tooltip:AddDoubleLine(line[1], line[2], LABEL[1], LABEL[2], LABEL[3], VALUE[1], VALUE[2], VALUE[3])
-    end
+    -- (last the plain item's: also of bonus IDs that are no ending the auction house lists the item under)
+    local plain = tostring(item_id)
+    put_lines(tooltip, item_id, row_key or false, key ~= plain and key or false, plain)
 end
 
 -- Forever builds item tooltips through TooltipDataProcessor: one call after each is filled (the same

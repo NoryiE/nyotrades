@@ -502,20 +502,30 @@ local function new_row(parent, index)
         end
     end)
     row:SetScript('OnReceiveDrag', take_cursor_item)
-    row:SetScript('OnEnter', function(self)
+    -- (kept by the row: fill_row makes the tooltip anew by it)
+    function row.show_item(self)
         if self.link then
             GameTooltip:SetOwner(self, 'ANCHOR_RIGHT')
-            -- (a result that is gear with an ending: the tooltip of that very piece, by its item, level and
-            -- ending as the auction house says them; the plain item's link would show the piece without its
-            -- ending, and our lines would look for prices the plain item does not have. The row tells them
-            -- the key the piece's prices are under, where a listing's link or its name has told it:
-            -- Search.lua, ns.search_key; Tooltip.lua, ns.tooltip_tell)
+            -- (a result that is gear with an ending: the tooltip of that very piece; the plain item's link
+            -- would show the piece without its ending, and our lines would look for prices the plain item does
+            -- not have. As the game's own auction house does it: by the link of one of its listings where the
+            -- game has one, with its stats, else by its item, level and ending. The row tells our lines the
+            -- key the piece's prices are under, where a listing's link or its name has told it: Search.lua,
+            -- ns.search_key; Tooltip.lua, ns.tooltip_tell)
             local piece = self.piece
             local item_key = piece and piece.itemKey
-            if item_key and GameTooltip.SetItemKey then
-                ns.tooltip_tell(self, piece.id, ns.search_key(piece))
-                GameTooltip:SetItemKey(item_key.itemID, item_key.itemLevel or 0, item_key.itemSuffix or 0,
-                    C_AuctionHouse.GetItemKeyRequiredLevel and C_AuctionHouse.GetItemKeyRequiredLevel(item_key) or nil)
+            if item_key then
+                ns.tooltip_tell(self, piece, ns.search_key(piece))
+                local sample = C_AuctionHouse.GetItemKeySampleLink and C_AuctionHouse.GetItemKeySampleLink(item_key)
+                if ns.item_link_usable(sample) then
+                    GameTooltip:SetHyperlink(sample)
+                elseif GameTooltip.SetItemKey then
+                    GameTooltip:SetItemKey(item_key.itemID, item_key.itemLevel or 0, item_key.itemSuffix or 0,
+                        C_AuctionHouse.GetItemKeyRequiredLevel and C_AuctionHouse.GetItemKeyRequiredLevel(item_key) or nil)
+                else
+                    GameTooltip:SetHyperlink(self.link)
+                end
+                ns.tooltip_told()
             else
                 -- (nothing told of this one: a piece told before, whose leaving was missed, is forgotten)
                 ns.tooltip_tell()
@@ -548,7 +558,8 @@ local function new_row(parent, index)
             end
             GameTooltip:Show()
         end
-    end)
+    end
+    row:SetScript('OnEnter', row.show_item)
     row:SetScript('OnLeave', function()
         ns.tooltip_tell()
         GameTooltip:Hide()
@@ -585,7 +596,12 @@ local function fill_row(row, key)
     elseif dash.view == 'watch' then
         return fill_ware(row, key, dash.ware_by[key])
     elseif dash.view == 'search' then
-        return fill_result(row, key, dash.result_of[key])
+        fill_result(row, key, dash.result_of[key])
+        -- (the piece under the mouse, whose price key was not known yet when its tooltip was made)
+        if row.piece and ns.tooltip_late(row, row.piece, ns.search_key(row.piece)) then
+            row:show_item()
+        end
+        return
     elseif dash.view == 'auctions' then
         return fill_auction(row, key, dash.auction_of[key])
     elseif dash.view == 'results' then
