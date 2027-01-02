@@ -17,9 +17,10 @@ local BAND = .22
 local NO_RULES = {}
 
 ---------------------------------------------------------------------------------------------------
--- a curve: lines between days that follow each other, a dot for a day that stands alone. In the
--- plot's color (plot.color, else CURVE); a point that is an estimate (point.estimate) pale, with a
--- dot of its own and the line to it pale too.
+-- a curve: lines from day to day, a dot for a day that stands alone. In the plot's color (plot.color,
+-- else CURVE); a point that is an estimate (point.estimate) pale, with a dot of its own and the line to
+-- it pale too. Days nothing is known of (the companion did not run, nothing was listed) leave no hole:
+-- the line goes on over them, pale as an estimate, for nothing was measured there.
 
 local function new_plot(parent, width, height, thickness)
     local plot = CreateFrame('Frame', nil, parent)
@@ -35,7 +36,7 @@ local function draw(plot, points)
     for i, point in ipairs(points) do
         local before, after = points[i - 1], points[i + 1]
         local joined = after and after.place == point.place + 1
-        if joined then
+        if after then
             used_lines = used_lines + 1
             local line = lines[used_lines]
             if not line then
@@ -43,7 +44,7 @@ local function draw(plot, points)
                 line:SetThickness(plot.thickness)
                 lines[used_lines] = line
             end
-            line:SetColorTexture(color[1], color[2], color[3], after.estimate and PALE or 1)
+            line:SetColorTexture(color[1], color[2], color[3], (after.estimate or not joined) and PALE or 1)
             line:SetStartPoint('BOTTOMLEFT', plot, point.x, point.y)
             line:SetEndPoint('BOTTOMLEFT', plot, after.x, after.y)
             line:Show()

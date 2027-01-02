@@ -3759,6 +3759,7 @@ tr.partly td.kind { color: var(--warn); }
 .chart .base { stroke: var(--dim); stroke-width: 1; stroke-dasharray: 3 3; }
 .chart .s0 { stroke: var(--one); fill: none; stroke-width: 2; }
 .chart .s1 { stroke: var(--two); fill: none; stroke-width: 2; stroke-dasharray: 6 4; }
+.chart .bridge { opacity: .45; }
 .chart .p0 { fill: var(--one); } .chart .p1 { fill: var(--two); }
 .chart .cursor { stroke: var(--fg); stroke-width: 1; opacity: .5; }
 .chart .band { fill: var(--one); stroke: var(--one); stroke-width: 3; stroke-linejoin: round; opacity: .18; }
@@ -4314,7 +4315,8 @@ function step(lo, hi) {
 }
 
 // A line chart of a value per day (first: the day number of the first; series [{values, label}], one
-// or two, the second dashed), with a labelled baseline (base) or zero, a gap where a day has none, and
+// or two, the second dashed), with a labelled baseline (base) or zero, a pale line over the days that have
+// none (as the curves in the game), and
 // a hover that names the day and the values (fmt; the axis by axis, else fmt). Too few days: said,
 // with how many there are. more (the price history's hours and blocks): {label(i): a place's name in
 // place of the day's, band: {lo, hi} (a pale band from lo to hi under the lines, a gap where a place has
@@ -4369,14 +4371,19 @@ function lineChart(box, first, series, fmt, base, axis, more) {
     close();
   }
   series.forEach((s, k) => {
-    let d = "";
+    let d = "", bridge = "", last = "";
     s.values.forEach((v, i) => {
       if (!present(v)) return;
       const joined = i > 0 && present(s.values[i - 1]);
-      d += (joined ? "L" : "M") + x(i).toFixed(1) + " " + y(v).toFixed(1);
-      // (a day alone between two gaps: a dot, as no line reaches it)
+      const at = x(i).toFixed(1) + " " + y(v).toFixed(1);
+      d += (joined ? "L" : "M") + at;
+      // (days without a value before this one: from the last that has one, nothing measured between)
+      if (!joined && last) bridge += "M" + last + "L" + at;
+      last = at;
+      // (a day alone between two such stretches: a dot, as no line of its own reaches it)
       if (!joined && !present(s.values[i + 1])) svg("circle", {cx: x(i), cy: y(v), r: 2.5, class: "p" + k}, chart);
     });
+    if (bridge) svg("path", {d: bridge, class: "bridge s" + k}, chart);
     if (d) svg("path", {d, class: "s" + k}, chart);
   });
   const cursor = svg("line", {x1: 0, x2: 0, y1: T, y2: H - B, class: "cursor", visibility: "hidden"}, chart);

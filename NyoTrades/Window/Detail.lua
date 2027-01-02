@@ -121,7 +121,7 @@ end
 
 -- The side's curves for an item's fine history (fine = {kind = 'hours' or 'blocks', part (Fine.lua's), at
 -- (when the companion's lists were made)}), in place of its days: the usual market of each hour or block as
--- the line, its lowest to highest market as a pale band under it, a gap where it had no list; the usual
+-- the line, its lowest to highest market as a pale band under it, no band where it had no list; the usual
 -- price's and the second line, and the price now read live, as with the days; under it the units listed per
 -- hour or block (the daily curve, by days, hidden). The axis: the first hour or block at the left, at the
 -- right when the lists were made ("As of 21:47"). Returns as fill_curves, and what the box says over it:
